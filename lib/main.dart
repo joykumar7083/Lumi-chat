@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -10,8 +11,13 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
+import 'package:audioplayers/audioplayers.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 import 'package:url_launcher/url_launcher.dart';
+
+part 'features.dart';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -21,8 +27,8 @@ import 'package:url_launcher/url_launcher.dart';
 /// Developer badge. Change before sharing the app widely.
 const String adminEmail = 'admin@lumichat.app';
 const String adminUsername = 'yuta';
-const int appVersionCode = 4;
-const String appVersionName = '1.3.0';
+const int appVersionCode = 5;
+const String appVersionName = '1.4.0';
 
 /// Cloudflare Worker that receives raw image bytes and stores them in the
 /// R2 bucket `lumi-chat-media` (secret key stays server-side, never in app).
@@ -149,6 +155,7 @@ class AppUser {
   final Timestamp? lastSeen;
   final String songTitle;
   final String songUrl;
+  final String banReason;
 
   const AppUser({
     required this.uid,
@@ -163,6 +170,7 @@ class AppUser {
     this.lastSeen,
     this.songTitle = '',
     this.songUrl = '',
+    this.banReason = '',
   });
 
   factory AppUser.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -180,6 +188,7 @@ class AppUser {
       lastSeen: d['lastSeen'] as Timestamp?,
       songTitle: (d['songTitle'] ?? '').toString(),
       songUrl: (d['songUrl'] ?? '').toString(),
+      banReason: (d['banReason'] ?? '').toString(),
     );
   }
 
@@ -330,14 +339,14 @@ Future<String?> pickAndUploadImage() async {
             headers: {'content-type': mime}, body: bytes)
         .timeout(const Duration(seconds: 90));
   } catch (_) {
-    throw Exception('Photo upload hoy nai, net check kore abar try koro');
+    throw Exception('Photo upload failed. Check your connection and try again.');
   }
   if (res.statusCode != 200) {
-    throw Exception('Photo upload fail hoyeche (${res.statusCode})');
+    throw Exception('Photo upload failed (${res.statusCode})');
   }
   final data = jsonDecode(res.body) as Map<String, dynamic>;
   final url = (data['url'] ?? '').toString();
-  if (url.isEmpty) throw Exception('Photo upload fail hoyeche');
+  if (url.isEmpty) throw Exception('Photo upload failed');
   return url;
 }
 
@@ -549,6 +558,9 @@ InputDecoration inputDeco(String label, IconData icon) => InputDecoration(
       border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
           borderSide: BorderSide.none),
+      enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: const BorderSide(color: Color(0xFF232B4D))),
       focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
           borderSide: const BorderSide(color: purple, width: 1.4)),
@@ -673,7 +685,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
                 if (maintenance && !me.isAdmin) {
                   return MaintenancePage(
                       message: (cfg['maintenanceMessage'] ??
-                              'App maintenance cholche, ektu por asho')
+                              'The app is under maintenance. Please check back soon.')
                           .toString());
                 }
                 final latest =
@@ -685,7 +697,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
                   return UpdatePage(
                     forced: forced,
                     message: (cfg['updateMessage'] ??
-                            'Notun version esheche, update koro')
+                            'A new version is available. Please update.')
                         .toString(),
                     url: (cfg['updateUrl'] ?? '').toString(),
                     onLater: forced
@@ -721,13 +733,13 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
     final name = nameC.text.trim();
     final username = userC.text.trim().toLowerCase();
     if (name.isEmpty || username.length < 3) {
-      showToast(context, 'Nam dao, username kompokkhe 3 character',
+      showToast(context, 'Enter your name and a username of at least 3 characters',
           error: true);
       return;
     }
     if (!RegExp(r'^[a-z0-9_.]+$').hasMatch(username)) {
       showToast(context,
-          'Username-e sudhu choto hater letter, number, _ . hobe',
+          'Username can only contain lowercase letters, numbers, _ and .',
           error: true);
       return;
     }
@@ -739,7 +751,7 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
           .limit(1)
           .get();
       if (taken.docs.isNotEmpty) {
-        throw 'Ei username already neya hoyeche';
+        throw 'This username is already taken';
       }
       final email = widget.user.email ?? '';
       final isDev =
@@ -776,13 +788,13 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 40),
-              const Text('Profile complete koro',
+              const Text('Complete your profile',
                   style: TextStyle(
                       fontSize: 30,
                       fontWeight: FontWeight.w800,
                       color: textMain)),
               const SizedBox(height: 8),
-              const Text('Account toiri hoyeche, ekhon nam ar username dao',
+              const Text('Your account is ready. Now choose your name and username.',
                   style: TextStyle(color: textDim)),
               const SizedBox(height: 28),
               TextField(
@@ -796,7 +808,7 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
                   decoration: inputDeco('Username', CupertinoIcons.at)),
               const SizedBox(height: 24),
               GradientButton(
-                  label: busy ? 'Wait...' : 'Save kore dhuko',
+                  label: busy ? 'Please wait...' : 'Save and continue',
                   onTap: busy ? () {} : _save),
               const SizedBox(height: 16),
               Center(
@@ -879,7 +891,7 @@ class UpdatePage extends StatelessWidget {
                 style: const TextStyle(color: textDim, height: 1.5)),
             const SizedBox(height: 24),
             GradientButton(
-              label: 'Update koro',
+              label: 'Update now',
               onTap: () async {
                 if (url.isNotEmpty) {
                   await launchUrl(Uri.parse(url),
@@ -891,7 +903,7 @@ class UpdatePage extends StatelessWidget {
               const SizedBox(height: 12),
               TextButton(
                   onPressed: onLater,
-                  child: const Text('Pore korbo',
+                  child: const Text('Later',
                       style: TextStyle(color: textDim))),
             ],
           ]),
@@ -901,38 +913,165 @@ class UpdatePage extends StatelessWidget {
   }
 }
 
-class BannedPage extends StatelessWidget {
+class BannedPage extends StatefulWidget {
   final AppUser me;
   const BannedPage({super.key, required this.me});
+  @override
+  State<BannedPage> createState() => _BannedPageState();
+}
+
+class _BannedPageState extends State<BannedPage> {
+  final appealC = TextEditingController();
+  bool busy = false;
+
+  Future<void> _submitAppeal() async {
+    if (appealC.text.trim().length < 10) {
+      showToast(context, 'Please write at least 10 characters', error: true);
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      await db.collection('appeals').doc(widget.me.uid).set({
+        'uid': widget.me.uid,
+        'name': widget.me.name,
+        'username': widget.me.username,
+        'text': appealC.text.trim(),
+        'status': 'pending',
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      if (mounted) showToast(context, 'Appeal submitted');
+    } catch (e) {
+      if (mounted) {
+        showToast(context, e.toString().replaceFirst('Exception: ', ''),
+            error: true);
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final me = widget.me;
     return Scaffold(
-      body: Center(
-        child: Padding(
+      body: SafeArea(
+        child: ListView(
           padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(CupertinoIcons.nosign,
+          children: [
+            const SizedBox(height: 30),
+            const Center(
+              child: Icon(CupertinoIcons.nosign,
                   size: 72, color: Color(0xFFFF6B6B)),
-              const SizedBox(height: 20),
-              const Text('Account banned',
+            ),
+            const SizedBox(height: 20),
+            const Center(
+              child: Text('Account banned',
                   style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w800,
                       color: textMain)),
-              const SizedBox(height: 10),
-              const Text(
-                  'Your account has been banned by an admin. '
-                  'If you think this is a mistake, contact the developer.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: textDim, height: 1.5)),
-              const SizedBox(height: 28),
-              GradientButton(
-                  label: 'Log out', onTap: () => auth.signOut()),
+            ),
+            const SizedBox(height: 10),
+            const Text('Your account has been banned by an admin.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: textDim, height: 1.5)),
+            if (me.banReason.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                    color: card, borderRadius: BorderRadius.circular(18)),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Reason',
+                          style: TextStyle(
+                              color: textDim,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700)),
+                      const SizedBox(height: 5),
+                      Text(me.banReason,
+                          style: const TextStyle(
+                              color: textMain, height: 1.45)),
+                    ]),
+              ),
             ],
-          ),
+            const SizedBox(height: 26),
+            StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: db.collection('appeals').doc(me.uid).snapshots(),
+              builder: (context, snap) {
+                if (snap.data?.exists ?? false) {
+                  return Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                        color: card,
+                        borderRadius: BorderRadius.circular(18)),
+                    child: const Row(children: [
+                      Icon(CupertinoIcons.clock_fill, color: purple),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                            'Your appeal is pending review by an admin.',
+                            style: TextStyle(color: textMain, height: 1.45)),
+                      ),
+                    ]),
+                  );
+                }
+                return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Appeal this decision',
+                          style: TextStyle(
+                              color: textMain,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 6),
+                      const Text(
+                          'Explain why you believe this ban should be lifted.',
+                          style: TextStyle(color: textDim, height: 1.45)),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: appealC,
+                        maxLines: 5,
+                        style: const TextStyle(color: textMain),
+                        decoration: InputDecoration(
+                          hintText: 'Write your appeal...',
+                          hintStyle: const TextStyle(color: textDim),
+                          filled: true,
+                          fillColor: card,
+                          border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: BorderSide.none),
+                          focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(18),
+                              borderSide: const BorderSide(
+                                  color: purple, width: 1.4)),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      GradientButton(
+                          label: busy ? 'Submitting...' : 'Submit appeal',
+                          loading: busy,
+                          onTap: _submitAppeal),
+                    ]);
+              },
+            ),
+            const SizedBox(height: 16),
+            GestureDetector(
+              onTap: () => auth.signOut(),
+              child: Container(
+                height: 54,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                    color: card, borderRadius: BorderRadius.circular(18)),
+                child: const Text('Log out',
+                    style: TextStyle(
+                        color: Color(0xFFFF6B6B),
+                        fontWeight: FontWeight.w700,
+                        fontSize: 16)),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -970,7 +1109,7 @@ class _LoginPageState extends State<LoginPage> {
     final email = emailC.text.trim();
     final pass = passC.text;
     if (email.isEmpty || pass.length < 6) {
-      showToast(context, 'Email dao ar password kompokkhe 6 character',
+      showToast(context, 'Enter your email and a password of at least 6 characters',
           error: true);
       return;
     }
@@ -980,10 +1119,10 @@ class _LoginPageState extends State<LoginPage> {
         final name = nameC.text.trim();
         final username = userC.text.trim().toLowerCase();
         if (name.isEmpty || username.length < 3) {
-          throw 'Nam dao, username kompokkhe 3 character';
+          throw 'Enter your name and a username of at least 3 characters';
         }
         if (!RegExp(r'^[a-z0-9_.]+$').hasMatch(username)) {
-          throw 'Username-e sudhu choto hater letter, number, _ . hobe';
+          throw 'Username can only contain lowercase letters, numbers, _ and .';
         }
         UserCredential cred;
         try {
@@ -1005,7 +1144,7 @@ class _LoginPageState extends State<LoginPage> {
               .limit(1)
               .get();
           if (taken.docs.isNotEmpty) {
-            throw 'Ei username already neya hoyeche';
+            throw 'This username is already taken';
           }
         }
         final isDev = email.toLowerCase() == adminEmail ||
@@ -1072,7 +1211,7 @@ class _LoginPageState extends State<LoginPage> {
                     fontWeight: FontWeight.w800,
                     color: textMain)),
             const SizedBox(height: 6),
-            Text(signup ? 'Notun account kholo' : 'Abar welcome back',
+            Text(signup ? 'Create your account' : 'Welcome back',
                 style: const TextStyle(color: textDim, fontSize: 15)),
             const SizedBox(height: 36),
             if (signup) ...[
@@ -1109,8 +1248,8 @@ class _LoginPageState extends State<LoginPage> {
                 onTap: () => setState(() => signup = !signup),
                 child: Text(
                   signup
-                      ? 'Account ache? Log in koro'
-                      : 'Account nai? Sign up koro',
+                      ? 'Already have an account? Log in'
+                      : 'New here? Sign up',
                   style: const TextStyle(
                       color: purple, fontWeight: FontWeight.w600),
                 ),
@@ -1175,13 +1314,68 @@ class _HomePageState extends State<HomePage> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          AnimatedScale(
-                            scale: tab == i ? 1.18 : 1.0,
-                            duration: const Duration(milliseconds: 180),
-                            child: Icon(items[i].$1,
-                                size: 24,
-                                color: tab == i ? purple : textDim),
-                          ),
+                          Stack(clipBehavior: Clip.none, children: [
+                            AnimatedScale(
+                              scale: tab == i ? 1.18 : 1.0,
+                              duration: const Duration(milliseconds: 180),
+                              child: Icon(items[i].$1,
+                                  size: 24,
+                                  color: tab == i ? purple : textDim),
+                            ),
+                            if (i == 0)
+                              Positioned(
+                                right: -14,
+                                top: -7,
+                                child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                                  stream: db
+                                      .collection('conversations')
+                                      .where('participants',
+                                          arrayContains: me.uid)
+                                      .snapshots(),
+                                  builder: (context, cs) {
+                                    var total = 0;
+                                    for (final d in cs.data?.docs ?? []) {
+                                      total += (((d.data()['unread']
+                                                  as Map?)?[me.uid] ??
+                                              0) as num)
+                                          .toInt();
+                                    }
+                                    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                                      stream: db
+                                          .collection('groups')
+                                          .where('members',
+                                              arrayContains: me.uid)
+                                          .snapshots(),
+                                      builder: (context, gs) {
+                                        var gt = total;
+                                        for (final d in gs.data?.docs ?? []) {
+                                          gt += (((d.data()['unread']
+                                                      as Map?)?[me.uid] ??
+                                                  0) as num)
+                                              .toInt();
+                                        }
+                                        if (gt <= 0) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        return Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 6, vertical: 1.5),
+                                          decoration: BoxDecoration(
+                                              color: const Color(0xFFEC4899),
+                                              borderRadius:
+                                                  BorderRadius.circular(12)),
+                                          child: Text(gt > 99 ? '99+' : '$gt',
+                                              style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 10.5,
+                                                  fontWeight: FontWeight.w800)),
+                                        );
+                                      },
+                                    );
+                                  },
+                                ),
+                              ),
+                          ]),
                           const SizedBox(height: 3),
                           Text(items[i].$2,
                               style: TextStyle(
@@ -1247,7 +1441,36 @@ class _ChatListPageState extends State<ChatListPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const PageHeader(title: 'Chats'),
+          PageHeader(
+            title: 'Chats',
+            trailing: GestureDetector(
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => CreateGroupPage(me: me)),
+              ),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
+                decoration: BoxDecoration(
+                  gradient:
+                      const LinearGradient(colors: [purple, purple2]),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(CupertinoIcons.person_3_fill,
+                      color: Colors.white, size: 16),
+                  SizedBox(width: 6),
+                  Text('New group',
+                      style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13)),
+                ]),
+              ),
+            ),
+          ),
+          StoryRow(me: me),
           StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
             stream: db.collection('announcements').doc('latest').snapshots(),
             builder: (context, snap) {
@@ -1289,6 +1512,97 @@ class _ChatListPageState extends State<ChatListPage> {
               );
             },
           ),
+          StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: db
+                .collection('groups')
+                .where('members', arrayContains: me.uid)
+                .snapshots(),
+            builder: (context, gsnap) {
+              final gdocs = [...(gsnap.data?.docs ?? [])]..sort((a, b) {
+                  final ta = a.data()['lastTime'] as Timestamp?;
+                  final tb = b.data()['lastTime'] as Timestamp?;
+                  return (tb?.millisecondsSinceEpoch ?? 0)
+                      .compareTo(ta?.millisecondsSinceEpoch ?? 0);
+                });
+              if (gdocs.isEmpty) return const SizedBox.shrink();
+              return ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 240),
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  itemCount: gdocs.length,
+                  itemBuilder: (context, i) {
+                    final d = gdocs[i].data();
+                    final unread =
+                        ((d['unread'] as Map?)?[me.uid] ?? 0) as num;
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      leading: const CircleAvatar(
+                        radius: 27,
+                        backgroundColor: card2,
+                        child: Icon(CupertinoIcons.person_3_fill,
+                            color: purple, size: 26),
+                      ),
+                      title: Text((d['name'] ?? 'Group').toString(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: textMain,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700)),
+                      subtitle: Text((d['lastMessage'] ?? '').toString(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: textDim,
+                              fontWeight: unread > 0
+                                  ? FontWeight.w700
+                                  : FontWeight.w400)),
+                      trailing: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(timeLabel(d['lastTime'] as Timestamp?),
+                              style: const TextStyle(
+                                  color: textDim, fontSize: 12)),
+                          const SizedBox(height: 5),
+                          if (unread > 0)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                  color: purple,
+                                  borderRadius: BorderRadius.circular(12)),
+                              child: Text('$unread',
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700)),
+                            ),
+                        ],
+                      ),
+                      onTap: () async {
+                        try {
+                          await gdocs[i]
+                              .reference
+                              .update({'unread.${me.uid}': 0});
+                        } catch (_) {}
+                        if (context.mounted) {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => GroupChatPage(
+                                    me: me, groupId: gdocs[i].id)),
+                          );
+                        }
+                      },
+                    );
+                  },
+                ),
+              );
+            },
+          ),
           Expanded(
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: db
@@ -1307,14 +1621,11 @@ class _ChatListPageState extends State<ChatListPage> {
                         .compareTo(ta?.millisecondsSinceEpoch ?? 0);
                   });
                 if (docs.isEmpty) {
-                  return const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(36),
-                      child: Text(
-                          'Ekhono kono chat nai.\nSearch tab theke bondhuke khuje message dao.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: textDim, height: 1.6)),
-                    ),
+                  return const EmptyState(
+                    icon: CupertinoIcons.chat_bubble_2,
+                    title: 'No conversations yet',
+                    subtitle:
+                        'Find a friend in Search and say hello, or create a group.',
                   );
                 }
                 return ListView.builder(
@@ -1322,586 +1633,161 @@ class _ChatListPageState extends State<ChatListPage> {
                   itemCount: docs.length,
                   itemBuilder: (context, i) {
                     final d = docs[i].data();
-                    final parts =
-                        List<String>.from(d['participants'] ?? const []);
-                    final otherId =
-                        parts.firstWhere((p) => p != me.uid, orElse: () => '');
-                    final unread =
-                        ((d['unread'] as Map?)?[me.uid] ?? 0) as num;
-                    final typing =
-                        ((d['typing'] as Map?)?[otherId] ?? false) == true;
-                    return StreamBuilder<AppUser?>(
-                      stream: userStream(otherId),
-                      builder: (context, s2) {
-                        final other = s2.data;
-                        if (other == null) return const SizedBox.shrink();
-                        return ListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 6),
-                          leading: Avatar(user: other),
-                          title: NameWithBadge(user: other),
-                          subtitle: Text(
-                            typing
-                                ? 'typing...'
-                                : '${effectiveStreak(d) > 0 ? '🔥 ${effectiveStreak(d)} • ' : ''}'
-                                    '${(d['lastMessage'] ?? '').toString()}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                color: typing
-                                    ? const Color(0xFF34D399)
-                                    : textDim,
-                                fontWeight: unread > 0
-                                    ? FontWeight.w700
-                                    : FontWeight.w400),
-                          ),
-                          trailing: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(timeLabel(d['lastTime'] as Timestamp?),
-                                  style: const TextStyle(
-                                      color: textDim, fontSize: 12)),
-                              const SizedBox(height: 5),
-                              if (unread > 0)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 7, vertical: 2),
-                                  decoration: BoxDecoration(
-                                      color: purple,
-                                      borderRadius:
-                                          BorderRadius.circular(12)),
-                                  child: Text('$unread',
-                                      style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700)),
-                                ),
-                            ],
-                          ),
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) =>
-                                    ChatPage(me: me, other: other)),
-                          ),
-                        );
-                      },
+                    final seen = List<String>.from(d['seenBy'] ?? const [])
+                        .contains(widget.other.uid);
+                    return MessageBubble(
+                      me: widget.me,
+                      data: d,
+                      docRef: docs[i].reference,
+                      seen: seen,
+                      showSeen: true,
+                      onReply: (data, id) => setState(() {
+                        replyData = data;
+                        replyId = id;
+                      }),
                     );
                   },
                 );
               },
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Search users
-// ---------------------------------------------------------------------------
-
-class SearchPage extends StatefulWidget {
-  final AppUser me;
-  const SearchPage({super.key, required this.me});
-  @override
-  State<SearchPage> createState() => _SearchPageState();
-}
-
-class _SearchPageState extends State<SearchPage> {
-  String q = '';
-
-  @override
-  Widget build(BuildContext context) {
-    final me = widget.me;
-    return SafeArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const PageHeader(title: 'Search'),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
-            child: TextField(
-              onChanged: (v) => setState(() => q = v.trim().toLowerCase()),
-              style: const TextStyle(color: textMain),
-              decoration: inputDeco('Nam ba username khujo', CupertinoIcons.search),
-            ),
-          ),
-          Expanded(
-            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: db.collection('users').snapshots(),
-              builder: (context, snap) {
-                if (!snap.hasData) {
-                  return const Center(
-                      child: CircularProgressIndicator(color: purple));
-                }
-                final users = snap.data!.docs
-                    .map(AppUser.fromDoc)
-                    .where((u) =>
-                        u.uid != me.uid &&
-                        !u.banned &&
-                        (q.isEmpty ||
-                            u.name.toLowerCase().contains(q) ||
-                            u.username.contains(q)))
-                    .toList()
-                  ..sort((a, b) => a.name.compareTo(b.name));
-                if (users.isEmpty) {
-                  return const Center(
-                      child: Text('Keu paoa gelo na',
-                          style: TextStyle(color: textDim)));
-                }
-                return ListView.builder(
-                  padding: const EdgeInsets.symmetric(horizontal: 12),
-                  itemCount: users.length,
-                  itemBuilder: (context, i) {
-                    final u = users[i];
-                    return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
-                      leading: Avatar(user: u),
-                      title: NameWithBadge(user: u),
-                      subtitle: Text('@${u.username} • ${lastSeenLabel(u)}',
-                          style: const TextStyle(color: textDim)),
-                      trailing: IconButton(
-                        icon: const Icon(CupertinoIcons.chat_bubble_2,
-                            color: purple),
-                        onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (_) => ChatPage(me: me, other: u)),
-                        ),
-                      ),
-                      onTap: () => Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                            builder: (_) =>
-                                UserProfilePage(me: me, other: u)),
-                      ),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// 1-1 chat
-// ---------------------------------------------------------------------------
-
-class ChatPage extends StatefulWidget {
-  final AppUser me;
-  final AppUser other;
-  const ChatPage({super.key, required this.me, required this.other});
-  @override
-  State<ChatPage> createState() => _ChatPageState();
-}
-
-class _ChatPageState extends State<ChatPage> {
-  final textC = TextEditingController();
-  Timer? typingTimer;
-  bool uploadingImage = false;
-  late final String cid = convIdFor(widget.me.uid, widget.other.uid);
-
-  DocumentReference<Map<String, dynamic>> get convRef =>
-      db.collection('conversations').doc(cid);
-
-  @override
-  void initState() {
-    super.initState();
-    _ensureConv();
-  }
-
-  @override
-  void dispose() {
-    typingTimer?.cancel();
-    _setTyping(false);
-    textC.dispose();
-    super.dispose();
-  }
-
-  Future<void> _ensureConv() async {
-    final snap = await convRef.get();
-    if (!snap.exists) {
-      await convRef.set({
-        'participants': [widget.me.uid, widget.other.uid],
-        'lastMessage': '',
-        'lastTime': FieldValue.serverTimestamp(),
-        'unread': {widget.me.uid: 0, widget.other.uid: 0},
-        'typing': {widget.me.uid: false, widget.other.uid: false},
-        'streakCount': 0,
-        'streakDate': '',
-        'streakPendingDate': '',
-        'streakPendingUsers': <String>[],
-      });
-    } else {
-      await convRef.update({'unread.${widget.me.uid}': 0});
-    }
-  }
-
-  Future<void> _setTyping(bool v) async {
-    try {
-      await convRef.update({'typing.${widget.me.uid}': v});
-    } catch (_) {}
-  }
-
-  void _onTextChanged(String v) {
-    _setTyping(v.isNotEmpty);
-    typingTimer?.cancel();
-    typingTimer = Timer(const Duration(seconds: 2), () => _setTyping(false));
-  }
-
-  Future<void> _send({String? imageUrl}) async {
-    final text = textC.text.trim();
-    if (text.isEmpty && imageUrl == null) return;
-    textC.clear();
-    _setTyping(false);
-    await convRef.collection('messages').add({
-      'senderId': widget.me.uid,
-      'text': text,
-      'type': imageUrl != null ? 'image' : 'text',
-      'imageUrl': imageUrl ?? '',
-      'seenBy': [widget.me.uid],
-      'createdAt': FieldValue.serverTimestamp(),
-    });
-    await convRef.set({
-      'participants': [widget.me.uid, widget.other.uid],
-      'lastMessage': imageUrl != null ? '📷 Photo' : text,
-      'lastTime': FieldValue.serverTimestamp(),
-      'unread.${widget.other.uid}': FieldValue.increment(1),
-      'unread.${widget.me.uid}': 0,
-    }, SetOptions(merge: true));
-    await _updateStreak();
-    pushNotify(widget.other.uid, widget.me.name,
-        imageUrl != null ? '📷 Photo pathiyeche' : text);
-  }
-
-  /// Daily streak: a day counts only when BOTH users messaged that day.
-  Future<void> _updateStreak() async {
-    final today = dateKey(DateTime.now());
-    final yesterday =
-        dateKey(DateTime.now().subtract(const Duration(days: 1)));
-    try {
-      await db.runTransaction((tx) async {
-        final snap = await tx.get(convRef);
-        final d = snap.data() ?? <String, dynamic>{};
-        if ((d['streakDate'] ?? '') == today) return; // already counted
-        final pendingDate = (d['streakPendingDate'] ?? '').toString();
-        final pending = pendingDate == today
-            ? List<String>.from(d['streakPendingUsers'] ?? const [])
-            : <String>[];
-        if (!pending.contains(widget.me.uid)) pending.add(widget.me.uid);
-        final both = pending.contains(widget.me.uid) &&
-            pending.contains(widget.other.uid);
-        if (both) {
-          final prev = (d['streakDate'] ?? '') == yesterday
-              ? ((d['streakCount'] as num?)?.toInt() ?? 0)
-              : 0;
-          tx.update(convRef, {
-            'streakCount': prev + 1,
-            'streakDate': today,
-            'streakPendingDate': '',
-            'streakPendingUsers': <String>[],
-          });
-        } else {
-          tx.update(convRef, {
-            'streakPendingDate': today,
-            'streakPendingUsers': pending,
-          });
-        }
-      });
-    } catch (_) {}
-  }
-
-  Future<void> _imageTap() async {
-    if (uploadingImage) return;
-    String? url;
-    try {
-      // Show spinner only once a photo is actually chosen: pick first via
-      // helper would hide state, so set flag optimistically and clear on
-      // cancel/finish.
-      setState(() => uploadingImage = true);
-      url = await pickAndUploadImage();
-    } catch (e) {
-      if (mounted) {
-        showToast(context, e.toString().replaceFirst('Exception: ', ''),
-            error: true);
-      }
-    } finally {
-      if (mounted) setState(() => uploadingImage = false);
-    }
-    if (url != null && mounted) await _send(imageUrl: url);
-  }
-
-  String _lastSeenMark = '';
-
-  Future<void> _markSeen(
-      List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) async {
-    final mark = docs.isEmpty ? '' : docs.first.id;
-    var changed = mark != _lastSeenMark;
-    _lastSeenMark = mark;
-    for (final d in docs) {
-      final seen = List<String>.from(d.data()['seenBy'] ?? const []);
-      if (d.data()['senderId'] != widget.me.uid &&
-          !seen.contains(widget.me.uid)) {
-        changed = true;
-        d.reference.update({
-          'seenBy': FieldValue.arrayUnion([widget.me.uid])
-        });
-      }
-    }
-    if (!changed) return;
-    try {
-      await convRef.update({'unread.${widget.me.uid}': 0});
-    } catch (_) {}
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: card,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
-          onPressed: () => Navigator.pop(context),
-        ),
-        titleSpacing: 0,
-        title: StreamBuilder<AppUser?>(
-          stream: userStream(widget.other.uid),
-          builder: (context, snap) {
-            final other = snap.data ?? widget.other;
-            return Row(
-              children: [
-                Avatar(user: other, size: 40),
-                const SizedBox(width: 11),
+          if (replyData != null)
+            Container(
+              margin: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+              padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+              decoration: BoxDecoration(
+                  color: card, borderRadius: BorderRadius.circular(16)),
+              child: Row(children: [
+                const Icon(CupertinoIcons.reply, color: purple, size: 18),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      NameWithBadge(user: other, fontSize: 16),
-                      StreamBuilder<
-                          DocumentSnapshot<Map<String, dynamic>>>(
-                        stream: convRef.snapshots(),
-                        builder: (context, s2) {
-                          final typing =
-                              ((s2.data?.data()?['typing'] as Map?)
-                                          ?[other.uid] ??
-                                      false) ==
-                                  true;
-                          final streak = effectiveStreak(
-                              s2.data?.data() ?? <String, dynamic>{});
-                          return Text(
-                            typing
-                                ? 'typing...'
-                                : '${lastSeenLabel(other)}'
-                                    '${streak > 0 ? ' • 🔥 $streak' : ''}',
-                            style: TextStyle(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                            'Replying to ${(replyData!['senderName'] ?? (replyData!['senderId'] == widget.me.uid ? widget.me.name : widget.other.name)).toString()}',
+                            style: const TextStyle(
+                                color: purple,
                                 fontSize: 12,
-                                color: typing
-                                    ? const Color(0xFF34D399)
-                                    : textDim),
-                          );
-                        },
+                                fontWeight: FontWeight.w700)),
+                        Text(
+                            (replyData!['text'] ?? '').toString().isNotEmpty
+                                ? replyData!['text'].toString()
+                                : 'Attachment',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: textDim)),
+                      ]),
+                ),
+                IconButton(
+                  icon: const Icon(CupertinoIcons.xmark,
+                      color: textDim, size: 18),
+                  onPressed: () => setState(() {
+                    replyData = null;
+                    replyId = null;
+                  }),
+                ),
+              ]),
+            ),
+          BlockedGate(
+            me: widget.me.uid,
+            other: widget.other.uid,
+            builder: (iBlocked, theyBlocked) {
+              if (iBlocked || theyBlocked) {
+                return SafeArea(
+                  top: false,
+                  child: Container(
+                    margin: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                        color: card,
+                        borderRadius: BorderRadius.circular(18),
+                        border:
+                            Border.all(color: const Color(0xFF2A3358))),
+                    child: Row(children: [
+                      const Icon(CupertinoIcons.nosign,
+                          color: Color(0xFFFF6B6B), size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                            iBlocked
+                                ? 'You blocked ${widget.other.name}. Unblock to message.'
+                                : 'You cannot message this user.',
+                            style: const TextStyle(color: textDim)),
+                      ),
+                      if (iBlocked)
+                        TextButton(
+                          onPressed: () =>
+                              unblockUser(widget.me.uid, widget.other.uid),
+                          child: const Text('Unblock',
+                              style: TextStyle(
+                                  color: purple,
+                                  fontWeight: FontWeight.w700)),
+                        ),
+                    ]),
+                  ),
+                );
+              }
+              return SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 6, 12, 10),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: uploadingImage
+                            ? const SizedBox(
+                                width: 22,
+                                height: 22,
+                                child: CircularProgressIndicator(
+                                    color: purple, strokeWidth: 2.5))
+                            : const Icon(CupertinoIcons.photo_fill,
+                                color: purple, size: 26),
+                        onPressed: uploadingImage ? null : _imageTap,
+                      ),
+                      VoiceRecordButton(
+                          onSend: (url, secs) =>
+                              _send(audioUrl: url, durationSec: secs)),
+                      Expanded(
+                        child: TextField(
+                          controller: textC,
+                          onChanged: _onTextChanged,
+                          style: const TextStyle(color: textMain),
+                          minLines: 1,
+                          maxLines: 4,
+                          decoration: InputDecoration(
+                            hintText: 'Type a message...',
+                            hintStyle: const TextStyle(color: textDim),
+                            filled: true,
+                            fillColor: card,
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 18, vertical: 13),
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(26),
+                                borderSide: BorderSide.none),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      GestureDetector(
+                        onTap: () => _send(),
+                        child: Container(
+                          width: 48,
+                          height: 48,
+                          decoration: const BoxDecoration(
+                            gradient:
+                                LinearGradient(colors: [purple, purple2]),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(CupertinoIcons.paperplane_fill,
+                              color: Colors.white, size: 21),
+                        ),
                       ),
                     ],
                   ),
                 ),
-              ],
-            );
-          },
-        ),
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: convRef
-                  .collection('messages')
-                  .orderBy('createdAt', descending: true)
-                  .limit(200)
-                  .snapshots(),
-              builder: (context, snap) {
-                if (!snap.hasData) {
-                  return const Center(
-                      child: CircularProgressIndicator(color: purple));
-                }
-                final docs = snap.data!.docs;
-                WidgetsBinding.instance
-                    .addPostFrameCallback((_) => _markSeen(docs));
-                if (docs.isEmpty) {
-                  return const Center(
-                      child: Text('Prothom message ta pathao 👋',
-                          style: TextStyle(color: textDim)));
-                }
-                return ListView.builder(
-                  reverse: true,
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                  itemCount: docs.length,
-                  itemBuilder: (context, i) {
-                    final d = docs[i].data();
-                    final mine = d['senderId'] == widget.me.uid;
-                    final seen = List<String>.from(d['seenBy'] ?? const [])
-                        .contains(widget.other.uid);
-                    return Align(
-                      alignment:
-                          mine ? Alignment.centerRight : Alignment.centerLeft,
-                      child: Container(
-                        margin: const EdgeInsets.only(bottom: 8),
-                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-                        constraints: BoxConstraints(
-                            maxWidth:
-                                MediaQuery.of(context).size.width * 0.74),
-                        decoration: BoxDecoration(
-                          gradient: mine
-                              ? const LinearGradient(
-                                  colors: [purple, purple2])
-                              : null,
-                          color: mine ? null : card2,
-                          borderRadius: BorderRadius.only(
-                            topLeft: const Radius.circular(20),
-                            topRight: const Radius.circular(20),
-                            bottomLeft: Radius.circular(mine ? 20 : 6),
-                            bottomRight: Radius.circular(mine ? 6 : 20),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (d['type'] == 'image' &&
-                                (d['imageUrl'] ?? '').toString().isNotEmpty)
-                              GestureDetector(
-                                onTap: () => Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                      builder: (_) => ImageViewerPage(
-                                          url: d['imageUrl'].toString())),
-                                ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(14),
-                                  child: Image.network(
-                                      d['imageUrl'].toString(),
-                                      width: 220,
-                                      fit: BoxFit.cover,
-                                      loadingBuilder:
-                                          (_, child, progress) =>
-                                              progress == null
-                                                  ? child
-                                                  : const SizedBox(
-                                                      width: 220,
-                                                      height: 160,
-                                                      child: Center(
-                                                          child:
-                                                              CircularProgressIndicator(
-                                                                  color:
-                                                                      purple)),
-                                                    ),
-                                      errorBuilder: (_, __, ___) =>
-                                          const SizedBox(
-                                              width: 220,
-                                              height: 120,
-                                              child: Icon(CupertinoIcons.photo,
-                                                  color: textDim, size: 48))),
-                                ),
-                              ),
-                            if ((d['text'] ?? '').toString().isNotEmpty)
-                              Text(d['text'].toString(),
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 15.5,
-                                      height: 1.35)),
-                            const SizedBox(height: 3),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(timeLabel(d['createdAt'] as Timestamp?),
-                                    style: const TextStyle(
-                                        color: Colors.white60, fontSize: 10.5)),
-                                if (mine) ...[
-                                  const SizedBox(width: 4),
-                                  Icon(
-                                    seen
-                                        ? CupertinoIcons
-                                            .checkmark_alt_circle_fill
-                                        : CupertinoIcons.checkmark_alt,
-                                    size: 14,
-                                    color: seen
-                                        ? const Color(0xFF7DD3FC)
-                                        : Colors.white60,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: uploadingImage
-                        ? const SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                                color: purple, strokeWidth: 2.5))
-                        : const Icon(CupertinoIcons.photo_fill,
-                            color: purple, size: 26),
-                    onPressed: uploadingImage ? null : _imageTap,
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: textC,
-                      onChanged: _onTextChanged,
-                      style: const TextStyle(color: textMain),
-                      minLines: 1,
-                      maxLines: 4,
-                      decoration: InputDecoration(
-                        hintText: 'Message lekho...',
-                        hintStyle: const TextStyle(color: textDim),
-                        filled: true,
-                        fillColor: card,
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 18, vertical: 13),
-                        border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(26),
-                            borderSide: BorderSide.none),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  GestureDetector(
-                    onTap: () => _send(),
-                    child: Container(
-                      width: 48,
-                      height: 48,
-                      decoration: const BoxDecoration(
-                        gradient: LinearGradient(colors: [purple, purple2]),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(CupertinoIcons.paperplane_fill,
-                          color: Colors.white, size: 21),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+              );
+            },
           ),
         ],
       ),
@@ -1998,7 +1884,7 @@ class ProfilePage extends StatelessWidget {
                     },
                     icon: const Icon(CupertinoIcons.photo_fill,
                         color: purple),
-                    label: const Text('Gallery theke photo nao',
+                    label: const Text('Choose photo from gallery',
                         style: TextStyle(color: textMain)),
                     style: OutlinedButton.styleFrom(
                       side: const BorderSide(color: purple),
@@ -2015,7 +1901,7 @@ class ProfilePage extends StatelessWidget {
                 controller: songTitleC,
                 style: const TextStyle(color: textMain),
                 decoration: inputDeco(
-                    'Profile song (nam)', CupertinoIcons.music_note_2)),
+                    'Profile song (title)', CupertinoIcons.music_note_2)),
             const SizedBox(height: 12),
             TextField(
                 controller: songUrlC,
@@ -2038,7 +1924,7 @@ class ProfilePage extends StatelessWidget {
         'songTitle': songTitleC.text.trim(),
         'songUrl': songUrlC.text.trim(),
       });
-      if (context.mounted) showToast(context, 'Profile update hoyeche');
+      if (context.mounted) showToast(context, 'Profile updated');
     }
   }
 
@@ -2069,7 +1955,7 @@ class ProfilePage extends StatelessWidget {
                     style: const TextStyle(color: textMain, height: 1.45))),
           ],
           const SizedBox(height: 24),
-          CountsRow(uid: me.uid),
+          CountsRow(uid: me.uid, me: me),
           if (me.songTitle.isNotEmpty || me.songUrl.isNotEmpty) ...[
             const SizedBox(height: 16),
             SongCard(user: me),
@@ -2079,9 +1965,36 @@ class ProfilePage extends StatelessWidget {
               label: 'Edit profile', onTap: () => _edit(context)),
           const SizedBox(height: 12),
           GestureDetector(
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                  builder: (_) => BlockedUsersPage(me: me)),
+            ),
+            child: Container(
+              height: 54,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                  color: card,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFF232B4D))),
+              child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(CupertinoIcons.nosign, color: textMain, size: 19),
+                    SizedBox(width: 9),
+                    Text('Blocked users',
+                        style: TextStyle(
+                            color: textMain,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 16)),
+                  ]),
+            ),
+          ),
+          const SizedBox(height: 12),
+          GestureDetector(
             onTap: () async {
               final ok = await confirmDialog(
-                  context, 'Log out?', 'Tumi ki sure log out korte chao?',
+                  context, 'Log out?', 'Are you sure you want to log out?',
                   action: 'Log out', destructive: true);
               if (ok) {
                 await db.collection('users').doc(me.uid).update({
@@ -2105,7 +2018,7 @@ class ProfilePage extends StatelessWidget {
           ),
           const SizedBox(height: 22),
           const Center(
-              child: Text('Lumi Chat v1.1.0',
+              child: Text('Lumi Chat v$appVersionName',
                   style: TextStyle(color: textDim, fontSize: 12))),
         ],
       ),
@@ -2120,23 +2033,35 @@ class ProfilePage extends StatelessWidget {
 
 class CountsRow extends StatelessWidget {
   final String uid;
-  const CountsRow({super.key, required this.uid});
+  final AppUser me;
+  const CountsRow({super.key, required this.uid, required this.me});
 
-  Widget _count(String label, Stream<QuerySnapshot<Map<String, dynamic>>> st) {
+  Widget _count(BuildContext context, String label,
+      Stream<QuerySnapshot<Map<String, dynamic>>> st,
+      Stream<List<String>> ids) {
     return Expanded(
-      child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: st,
-        builder: (context, snap) => Column(
-          children: [
-            Text('${snap.data?.docs.length ?? 0}',
-                style: const TextStyle(
-                    color: textMain,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800)),
-            const SizedBox(height: 2),
-            Text(label,
-                style: const TextStyle(color: textDim, fontSize: 12.5)),
-          ],
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute(
+              builder: (_) =>
+                  UserListPage(title: label, me: me, idsStream: ids)),
+        ),
+        child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: st,
+          builder: (context, snap) => Column(
+            children: [
+              Text('${snap.data?.docs.length ?? 0}',
+                  style: const TextStyle(
+                      color: textMain,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800)),
+              const SizedBox(height: 2),
+              Text(label,
+                  style: const TextStyle(color: textDim, fontSize: 12.5)),
+            ],
+          ),
         ),
       ),
     );
@@ -2146,28 +2071,58 @@ class CountsRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 16),
-      decoration:
-          BoxDecoration(color: card, borderRadius: BorderRadius.circular(22)),
+      decoration: BoxDecoration(
+          color: card,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: const Color(0xFF232B4D))),
       child: Row(
         children: [
           _count(
+              context,
               'Friends',
               db
                   .collection('friendships')
                   .where('users', arrayContains: uid)
-                  .snapshots()),
+                  .snapshots(),
+              db
+                  .collection('friendships')
+                  .where('users', arrayContains: uid)
+                  .snapshots()
+                  .map((snap) => <String>[
+                        for (final d in snap.docs)
+                          ...(List<String>.from(d.data()['users'] ?? const [])
+                              .where((x) => x != uid)),
+                      ])),
           _count(
+              context,
               'Followers',
               db
                   .collection('follows')
                   .where('followingUid', isEqualTo: uid)
-                  .snapshots()),
+                  .snapshots(),
+              db
+                  .collection('follows')
+                  .where('followingUid', isEqualTo: uid)
+                  .snapshots()
+                  .map((snap) => <String>[
+                        for (final d in snap.docs)
+                          d.data()['followerUid'].toString()
+                      ])),
           _count(
+              context,
               'Following',
               db
                   .collection('follows')
                   .where('followerUid', isEqualTo: uid)
-                  .snapshots()),
+                  .snapshots(),
+              db
+                  .collection('follows')
+                  .where('followerUid', isEqualTo: uid)
+                  .snapshots()
+                  .map((snap) => <String>[
+                        for (final d in snap.docs)
+                          d.data()['followingUid'].toString()
+                      ])),
         ],
       ),
     );
@@ -2188,7 +2143,7 @@ class SongCard extends StatelessWidget {
     }
     if (!opened) {
       await Clipboard.setData(ClipboardData(text: url));
-      if (context.mounted) showToast(context, 'Song link copy hoyeche');
+      if (context.mounted) showToast(context, 'Song link copied');
     }
   }
 
@@ -2297,6 +2252,42 @@ class RelationshipButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return BlockedGate(
+      me: me.uid,
+      other: other.uid,
+      builder: (iBlocked, theyBlocked) {
+        if (iBlocked || theyBlocked) {
+          return Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+                color: card, borderRadius: BorderRadius.circular(18)),
+            child: Row(children: [
+              const Icon(CupertinoIcons.nosign,
+                  color: Color(0xFFFF6B6B), size: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                    iBlocked
+                        ? 'You blocked ${other.name}.'
+                        : 'This user is unavailable.',
+                    style: const TextStyle(color: textDim)),
+              ),
+              if (iBlocked)
+                TextButton(
+                  onPressed: () => unblockUser(me.uid, other.uid),
+                  child: const Text('Unblock',
+                      style: TextStyle(
+                          color: purple, fontWeight: FontWeight.w700)),
+                ),
+            ]),
+          );
+        }
+        return _buttons(context);
+      },
+    );
+  }
+
+  Widget _buttons(BuildContext context) {
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: db
           .collection('friendships')
@@ -2346,7 +2337,7 @@ class RelationshipButtons extends StatelessWidget {
                                       final ok = await confirmDialog(
                                           context,
                                           'Unfriend?',
-                                          '${other.name}-ke friend list theke soraba?',
+                                          'Remove ${other.name} from your friends?',
                                           action: 'Unfriend',
                                           destructive: true);
                                       if (ok) {
@@ -2364,7 +2355,7 @@ class RelationshipButtons extends StatelessWidget {
                                           me.uid, other.uid);
                                       if (context.mounted) {
                                         showToast(context,
-                                            'Ekhon tomra friend 🎉');
+                                            'You are now friends 🎉');
                                       }
                                     },
                                   )
@@ -2385,7 +2376,7 @@ class RelationshipButtons extends StatelessWidget {
                                           me.uid, other.uid);
                                       if (context.mounted) {
                                         showToast(
-                                            context, 'Friend request pathano hoyeche');
+                                            context, 'Friend request sent');
                                       }
                                     },
                                   ),
@@ -2421,7 +2412,7 @@ class RelationshipButtons extends StatelessWidget {
                                   _ActionButton(
                                     label: isClose
                                         ? 'Close friend 💚'
-                                        : 'Close friend banaw',
+                                        : 'Add to close friends',
                                     icon: isClose
                                         ? CupertinoIcons.heart_fill
                                         : CupertinoIcons.heart,
@@ -2433,8 +2424,8 @@ class RelationshipButtons extends StatelessWidget {
                                         showToast(
                                             context,
                                             isClose
-                                                ? 'Close friend theke sorano hoyeche'
-                                                : 'Close friend add hoyeche 💚');
+                                                ? 'Removed from close friends'
+                                                : 'Added to close friends 💚');
                                       }
                                     },
                                   ),
@@ -2495,7 +2486,7 @@ class UserProfilePage extends StatelessWidget {
                             const TextStyle(color: textMain, height: 1.45))),
               ],
               const SizedBox(height: 22),
-              CountsRow(uid: u.uid),
+              CountsRow(uid: u.uid, me: me),
               if (u.songTitle.isNotEmpty || u.songUrl.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 SongCard(user: u),
@@ -2504,630 +2495,58 @@ class UserProfilePage extends StatelessWidget {
               RelationshipButtons(me: me, other: u),
               const SizedBox(height: 12),
               GradientButton(
-                label: 'Message dao',
+                label: 'Message',
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(
                       builder: (_) => ChatPage(me: me, other: u)),
                 ),
               ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class FriendsPage extends StatelessWidget {
-  final AppUser me;
-  const FriendsPage({super.key, required this.me});
-
-  Widget _section(String title) => Padding(
-        padding: const EdgeInsets.fromLTRB(22, 20, 22, 8),
-        child: Text(title,
-            style: const TextStyle(
-                color: textMain, fontSize: 18, fontWeight: FontWeight.w800)),
-      );
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: db.collection('users').snapshots(),
-        builder: (context, usersSnap) {
-          final byId = <String, AppUser>{
-            for (final d in usersSnap.data?.docs ?? [])
-              d.id: AppUser.fromDoc(d)
-          };
-          Widget tile(String uid, List<Widget> actions) {
-            final u = byId[uid];
-            if (u == null) return const SizedBox.shrink();
-            return ListTile(
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 22, vertical: 5),
-              leading: Avatar(user: u, size: 50),
-              title: NameWithBadge(user: u, fontSize: 16),
-              subtitle: Text('@${u.username}',
-                  style: const TextStyle(color: textDim)),
-              trailing: Row(mainAxisSize: MainAxisSize.min, children: actions),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute(
-                    builder: (_) => UserProfilePage(me: me, other: u)),
-              ),
-            );
-          }
-
-          IconButton act(IconData icon, Color color, VoidCallback fn) =>
-              IconButton(
-                  icon: Icon(icon, color: color), onPressed: fn);
-
-          return ListView(
-            children: [
-              const PageHeader(title: 'Friends'),
-              // Incoming requests
-              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: db
-                    .collection('friendRequests')
-                    .where('toUid', isEqualTo: me.uid)
-                    .snapshots(),
-                builder: (context, snap) {
-                  final docs = snap.data?.docs ?? [];
-                  if (docs.isEmpty) return const SizedBox.shrink();
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _section('Friend requests (${docs.length})'),
-                      for (final d in docs)
-                        tile(d.data()['fromUid'].toString(), [
-                          act(CupertinoIcons.checkmark_circle_fill,
-                              const Color(0xFF34D399), () async {
-                            await acceptFriendRequest(
-                                me.uid, d.data()['fromUid'].toString());
-                            if (context.mounted) {
-                              showToast(context, 'Ekhon tomra friend 🎉');
-                            }
-                          }),
-                          act(CupertinoIcons.xmark_circle_fill,
-                              const Color(0xFFFF6B6B),
-                              () => declineFriendRequest(
-                                  me.uid, d.data()['fromUid'].toString())),
-                        ]),
-                    ],
-                  );
-                },
-              ),
-              // Outgoing requests
-              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: db
-                    .collection('friendRequests')
-                    .where('fromUid', isEqualTo: me.uid)
-                    .snapshots(),
-                builder: (context, snap) {
-                  final docs = snap.data?.docs ?? [];
-                  if (docs.isEmpty) return const SizedBox.shrink();
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _section('Pathano request'),
-                      for (final d in docs)
-                        tile(d.data()['toUid'].toString(), [
-                          act(CupertinoIcons.xmark_circle, textDim,
-                              () => cancelFriendRequest(
-                                  me.uid, d.data()['toUid'].toString())),
-                        ]),
-                    ],
-                  );
-                },
-              ),
-              // Friends + close friends
-              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: db
-                    .collection('friendships')
-                    .where('users', arrayContains: me.uid)
-                    .snapshots(),
-                builder: (context, fsnap) {
-                  final friendIds = <String>[
-                    for (final d in fsnap.data?.docs ?? [])
-                      ...(List<String>.from(d.data()['users'] ?? const [])
-                          .where((x) => x != me.uid)),
-                  ];
-                  return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                    stream: db
-                        .collection('closeFriends')
-                        .where('ownerUid', isEqualTo: me.uid)
-                        .snapshots(),
-                    builder: (context, csnap) {
-                      final closeIds = <String>{
-                        for (final d in csnap.data?.docs ?? [])
-                          d.data()['friendUid'].toString()
-                      }.intersection(friendIds.toSet());
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (closeIds.isNotEmpty) ...[
-                            _section('Close friends 💚'),
-                            for (final id in closeIds)
-                              tile(id, [
-                                act(CupertinoIcons.heart_fill,
-                                    const Color(0xFF34D399),
-                                    () => setCloseFriend(me.uid, id, false)),
-                              ]),
-                          ],
-                          _section('Sob friend (${friendIds.length})'),
-                          if (friendIds.isEmpty)
-                            const Padding(
-                              padding: EdgeInsets.fromLTRB(22, 6, 22, 24),
-                              child: Text(
-                                  'Ekhono friend nai. Search theke friend request pathaw.',
-                                  style: TextStyle(
-                                      color: textDim, height: 1.5)),
-                            ),
-                          for (final id in friendIds)
-                            tile(id, [
-                              act(
-                                  closeIds.contains(id)
-                                      ? CupertinoIcons.heart_fill
-                                      : CupertinoIcons.heart,
-                                  closeIds.contains(id)
-                                      ? const Color(0xFF34D399)
-                                      : textDim,
-                                  () => setCloseFriend(
-                                      me.uid, id, !closeIds.contains(id))),
-                              act(CupertinoIcons.chat_bubble_2, purple, () {
-                                final u = byId[id];
-                                if (u != null) {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(
-                                        builder: (_) =>
-                                            ChatPage(me: me, other: u)),
-                                  );
-                                }
-                              }),
-                            ]),
-                        ],
-                      );
-                    },
-                  );
-                },
-              ),
-              const SizedBox(height: 24),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Admin panel
-// ---------------------------------------------------------------------------
-
-class AdminPage extends StatelessWidget {
-  final AppUser me;
-  const AdminPage({super.key, required this.me});
-
-  static const badges = [
-    'none',
-    'developer',
-    'moderator',
-    'vip',
-    'premium',
-    'verified'
-  ];
-
-  Future<void> _broadcast(BuildContext context) async {
-    final c = TextEditingController();
-    final ok = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (_) => CupertinoAlertDialog(
-        title: const Text('Broadcast'),
-        content: Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: CupertinoTextField(
-              controller: c,
-              placeholder: 'Sob user ke announcement...',
-              maxLines: 3),
-        ),
-        actions: [
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Send')),
-        ],
-      ),
-    );
-    if (ok == true && c.text.trim().isNotEmpty) {
-      await db.collection('announcements').doc('latest').set({
-        'text': c.text.trim(),
-        'by': me.uid,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-      if (context.mounted) showToast(context, 'Broadcast pathano hoyeche');
-    }
-  }
-
-  Future<void> _userActions(BuildContext context, AppUser u) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: card,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              NameWithBadge(user: u, fontSize: 19),
-              const SizedBox(height: 4),
-              Text('@${u.username} • ${u.role}${u.banned ? ' • BANNED' : ''}',
-                  style: const TextStyle(color: textDim)),
-              const SizedBox(height: 18),
-              const Text('Badge dao',
-                  style: TextStyle(
-                      color: textMain, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final b in badges)
-                    GestureDetector(
-                      onTap: () async {
-                        await db
-                            .collection('users')
-                            .doc(u.uid)
-                            .update({'badge': b});
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (context.mounted) {
-                          showToast(context, '${u.name}-er badge: $b');
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 13, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: u.badge == b ? purple : card2,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(b,
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13)),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () async {
-                        await db.collection('users').doc(u.uid).update({
-                          'role': u.isAdmin ? 'user' : 'admin',
-                        });
-                        if (ctx.mounted) Navigator.pop(ctx);
-                      },
-                      child: Container(
-                        height: 48,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                            color: card2,
-                            borderRadius: BorderRadius.circular(15)),
-                        child: Text(u.isAdmin ? 'Admin soraw' : 'Admin banaw',
-                            style: const TextStyle(
-                                color: textMain,
-                                fontWeight: FontWeight.w700)),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () async {
-                        await db
-                            .collection('users')
-                            .doc(u.uid)
-                            .update({'banned': !u.banned});
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (context.mounted) {
-                          showToast(context,
-                              u.banned ? 'Unban kora hoyeche' : 'Ban kora hoyeche');
-                        }
-                      },
-                      child: Container(
-                        height: 48,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                            color: const Color(0xFF3A1626),
-                            borderRadius: BorderRadius.circular(15)),
-                        child: Text(u.banned ? 'Unban' : 'Ban',
-                            style: const TextStyle(
-                                color: Color(0xFFFF6B6B),
-                                fontWeight: FontWeight.w700)),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
               const SizedBox(height: 12),
-              GestureDetector(
-                onTap: () async {
-                  await db.collection('users').doc(u.uid).delete();
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  if (context.mounted) {
-                    showToast(context, 'User profile delete hoyeche');
-                  }
-                },
-                child: Container(
-                  height: 48,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                      color: const Color(0xFF3A1626),
-                      borderRadius: BorderRadius.circular(15)),
-                  child: const Text('Profile delete koro',
-                      style: TextStyle(
-                          color: Color(0xFFFF6B6B),
-                          fontWeight: FontWeight.w700)),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          PageHeader(
-            title: 'Admin',
-            trailing: GestureDetector(
-              onTap: () => _broadcast(context),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
-                decoration: BoxDecoration(
-                  gradient:
-                      const LinearGradient(colors: [purple, purple2]),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(CupertinoIcons.speaker_2_fill,
-                        color: Colors.white, size: 16),
-                    SizedBox(width: 6),
-                    Text('Broadcast',
-                        style: TextStyle(
-                            color: Colors.white,
+              BlockedGate(
+                me: me.uid,
+                other: u.uid,
+                builder: (iBlocked, theyBlocked) => GestureDetector(
+                  onTap: () async {
+                    if (iBlocked) {
+                      await unblockUser(me.uid, u.uid);
+                      if (context.mounted) {
+                        showToast(context, '${u.name} unblocked');
+                      }
+                    } else {
+                      final ok = await confirmDialog(
+                          context,
+                          'Block ${u.name}?',
+                          'They will not be able to message you or see your stories.',
+                          action: 'Block',
+                          destructive: true);
+                      if (ok) {
+                        await blockUser(me.uid, u.uid);
+                        if (context.mounted) {
+                          showToast(context, '${u.name} blocked');
+                        }
+                      }
+                    }
+                  },
+                  child: Container(
+                    height: 52,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                        color: card,
+                        borderRadius: BorderRadius.circular(18),
+                        border:
+                            Border.all(color: const Color(0xFF232B4D))),
+                    child: Text(iBlocked ? 'Unblock user' : 'Block user',
+                        style: const TextStyle(
+                            color: Color(0xFFFF6B6B),
                             fontWeight: FontWeight.w700,
-                            fontSize: 13)),
-                  ],
+                            fontSize: 15.5)),
+                  ),
                 ),
               ),
-            ),
-          ),
-          Expanded(
-            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: db.collection('users').snapshots(),
-              builder: (context, snap) {
-                if (!snap.hasData) {
-                  return const Center(
-                      child: CircularProgressIndicator(color: purple));
-                }
-                final users = snap.data!.docs.map(AppUser.fromDoc).toList()
-                  ..sort((a, b) => a.name.compareTo(b.name));
-                final online = users.where((u) => u.online).length;
-                final banned = users.where((u) => u.banned).length;
-                return ListView(
-                  padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
-                  children: [
-                    Row(
-                      children: [
-                        _stat('Total user', '${users.length}',
-                            CupertinoIcons.person_2_fill),
-                        const SizedBox(width: 10),
-                        _stat('Online', '$online',
-                            CupertinoIcons.circle_fill),
-                        const SizedBox(width: 10),
-                        _stat('Banned', '$banned', CupertinoIcons.nosign),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    _appControl(context),
-                    const SizedBox(height: 18),
-                    const Text('Sob user',
-                        style: TextStyle(
-                            color: textMain,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 8),
-                    for (final u in users)
-                      ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 5),
-                        leading: Avatar(user: u, size: 48),
-                        title: NameWithBadge(user: u, fontSize: 16),
-                        subtitle: Text(
-                            '@${u.username} • ${u.role}${u.banned ? ' • BANNED' : ''}',
-                            style: TextStyle(
-                                color: u.banned
-                                    ? const Color(0xFFFF6B6B)
-                                    : textDim)),
-                        trailing: const Icon(CupertinoIcons.ellipsis_circle,
-                            color: textDim),
-                        onTap: u.uid == me.uid
-                            ? null
-                            : () => _userActions(context, u),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _appControl(BuildContext context) {
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: db.collection('config').doc('app').snapshots(),
-      builder: (context, snap) {
-        final cfg = snap.data?.data() ?? <String, dynamic>{};
-        final maintenance = cfg['maintenance'] == true;
-        final force = cfg['forceUpdate'] == true;
-        Future<void> setCfg(Map<String, dynamic> v) =>
-            db.collection('config').doc('app').set(v, SetOptions(merge: true));
-        Widget row(String label, bool val, ValueChanged<bool> onChanged) {
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                  child: Text(label,
-                      style: const TextStyle(
-                          color: textMain, fontWeight: FontWeight.w600))),
-              CupertinoSwitch(
-                  value: val, onChanged: onChanged, activeTrackColor: purple),
             ],
           );
-        }
-
-        return Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-              color: card, borderRadius: BorderRadius.circular(22)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('App control',
-                  style: TextStyle(
-                      color: textMain,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 4),
-              const Text('Current version: $appVersionName ($appVersionCode)',
-                  style: TextStyle(color: textDim, fontSize: 12)),
-              const SizedBox(height: 14),
-              row('Maintenance mode', maintenance,
-                  (v) => setCfg({'maintenance': v})),
-              const SizedBox(height: 8),
-              row('Force update', force, (v) => setCfg({'forceUpdate': v})),
-              const SizedBox(height: 14),
-              GradientButton(
-                label: 'Update settings',
-                onTap: () => _updateSettings(context, cfg),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Future<void> _updateSettings(
-      BuildContext context, Map<String, dynamic> cfg) async {
-    final latestC = TextEditingController(
-        text: '${(cfg['latestVersionCode'] as num?)?.toInt() ?? appVersionCode}');
-    final minC = TextEditingController(
-        text: '${(cfg['minVersionCode'] as num?)?.toInt() ?? 0}');
-    final urlC =
-        TextEditingController(text: (cfg['updateUrl'] ?? '').toString());
-    final msgC = TextEditingController(
-        text: (cfg['updateMessage'] ?? 'Notun version esheche, update koro')
-            .toString());
-    final maintC = TextEditingController(
-        text: (cfg['maintenanceMessage'] ??
-                'App maintenance cholche, ektu por asho')
-            .toString());
-    Widget field(String label, TextEditingController c,
-        {TextInputType? type}) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: CupertinoTextField(
-          controller: c,
-          keyboardType: type,
-          placeholder: label,
-          style: const TextStyle(color: textMain),
-          placeholderStyle: const TextStyle(color: textDim),
-          decoration: BoxDecoration(
-              color: card2, borderRadius: BorderRadius.circular(12)),
-          padding: const EdgeInsets.all(12),
-        ),
-      );
-    }
-
-    final ok = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (_) => CupertinoAlertDialog(
-        title: const Text('App update settings'),
-        content: SingleChildScrollView(
-          child: Column(children: [
-            field('Latest version code', latestC,
-                type: TextInputType.number),
-            field('Min version code (force)', minC,
-                type: TextInputType.number),
-            field('Update APK link', urlC),
-            field('Update message', msgC),
-            field('Maintenance message', maintC),
-          ]),
-        ),
-        actions: [
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Save')),
-        ],
-      ),
-    );
-    if (ok == true) {
-      await db.collection('config').doc('app').set({
-        'latestVersionCode': int.tryParse(latestC.text.trim()) ?? 0,
-        'minVersionCode': int.tryParse(minC.text.trim()) ?? 0,
-        'updateUrl': urlC.text.trim(),
-        'updateMessage': msgC.text.trim(),
-        'maintenanceMessage': maintC.text.trim(),
-      }, SetOptions(merge: true));
-      if (context.mounted) showToast(context, 'Settings save hoyeche');
-    }
-  }
-
-  Widget _stat(String label, String value, IconData icon) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(15),
-        decoration: BoxDecoration(
-            color: card, borderRadius: BorderRadius.circular(20)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: purple, size: 20),
-            const SizedBox(height: 9),
-            Text(value,
-                style: const TextStyle(
-                    color: textMain,
-                    fontSize: 23,
-                    fontWeight: FontWeight.w800)),
-            Text(label,
-                style: const TextStyle(color: textDim, fontSize: 12)),
-          ],
-        ),
+        },
       ),
     );
   }
