@@ -805,7 +805,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
                         color: Colors.white),
                     onPressed: () {
                       timer?.cancel();
-                      reportContent(context, me,
+                      reportContent(context, widget.me,
                           type: 'story',
                           targetId: d.id,
                           targetUid: data['uid'].toString(),
@@ -821,7 +821,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
               ]),
             ),
             const Spacer(),
-            StoryStickersOverlay(me: me, story: d),
+            StoryStickersOverlay(me: widget.me, story: d),
             if (((data['overlayText'] ?? data['caption']) ?? '')
                 .toString()
                 .isNotEmpty)
