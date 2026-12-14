@@ -16,9 +16,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:video_player/video_player.dart';
 
 part 'features.dart';
 part 'chat.dart';
+part 'social.dart';
+part 'posts.dart';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -28,8 +31,8 @@ part 'chat.dart';
 /// Developer badge. Change before sharing the app widely.
 const String adminEmail = 'admin@lumichat.app';
 const String adminUsername = 'yuta';
-const int appVersionCode = 5;
-const String appVersionName = '1.4.0';
+const int appVersionCode = 6;
+const String appVersionName = '1.5.0';
 
 /// Cloudflare Worker that receives raw image bytes and stores them in the
 /// R2 bucket `lumi-chat-media` (secret key stays server-side, never in app).
@@ -50,6 +53,8 @@ const Color textDim = Color(0xFF9AA3C7);
 FirebaseFirestore get db => FirebaseFirestore.instance;
 FirebaseAuth get auth => FirebaseAuth.instance;
 
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
 final FlutterLocalNotificationsPlugin localNotifs =
     FlutterLocalNotificationsPlugin();
 
@@ -62,7 +67,24 @@ Future<void> setupNotifications() async {
   FirebaseMessaging.onBackgroundMessage(_bgHandler);
   const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
   await localNotifs.initialize(
-      const InitializationSettings(android: androidInit));
+    const InitializationSettings(android: androidInit),
+    onDidReceiveNotificationResponse: (response) {
+      final payload = response.payload;
+      if (payload == null || payload.isEmpty) return;
+      try {
+        handleNotificationData(
+            Map<String, dynamic>.from(jsonDecode(payload) as Map));
+      } catch (_) {}
+    },
+  );
+  FirebaseMessaging.onMessageOpenedApp.listen(
+      (m) => handleNotificationData(m.data));
+  FirebaseMessaging.instance.getInitialMessage().then((m) {
+    if (m != null) {
+      Future.delayed(const Duration(seconds: 1),
+          () => handleNotificationData(m.data));
+    }
+  });
   await FirebaseMessaging.instance.requestPermission();
   FirebaseMessaging.onMessage.listen((m) {
     final n = m.notification;
@@ -71,7 +93,7 @@ Future<void> setupNotifications() async {
       m.hashCode,
       n.title ?? 'Lumi Chat',
       n.body ?? '',
-      const NotificationDetails(
+      NotificationDetails(
         android: AndroidNotificationDetails(
           'lumi_chat_messages',
           'Messages',
@@ -79,6 +101,7 @@ Future<void> setupNotifications() async {
           priority: Priority.high,
         ),
       ),
+      payload: jsonEncode(m.data),
     );
   });
 }
@@ -95,7 +118,8 @@ Future<void> saveFcmToken(String uid) async {
   } catch (_) {}
 }
 
-Future<void> pushNotify(String toUid, String title, String body) async {
+Future<void> pushNotify(String toUid, String title, String body,
+    {Map<String, String> data = const {}}) async {
   try {
     final doc = await db.collection('users').doc(toUid).get();
     final token = (doc.data()?['fcmToken'] ?? '').toString();
@@ -104,7 +128,8 @@ Future<void> pushNotify(String toUid, String title, String body) async {
         .post(
           Uri.parse('$r2UploadEndpoint/notify'),
           headers: {'content-type': 'application/json'},
-          body: jsonEncode({'token': token, 'title': title, 'body': body}),
+          body: jsonEncode(
+              {'token': token, 'title': title, 'body': body, 'data': data}),
         )
         .timeout(const Duration(seconds: 10));
   } catch (_) {}
@@ -134,6 +159,7 @@ class LumiApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
+      navigatorKey: navigatorKey,
       home: const AuthGate(),
     );
   }
@@ -232,13 +258,20 @@ int effectiveStreak(Map<String, dynamic> d) {
   return 0;
 }
 
-Future<void> sendFriendRequest(String me, String other) =>
-    db.collection('friendRequests').doc('${me}_$other').set({
-      'fromUid': me,
-      'toUid': other,
-      'status': 'pending',
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+Future<void> sendFriendRequest(AppUser me, AppUser other) async {
+  await db.collection('friendRequests').doc('${me.uid}_${other.uid}').set({
+    'fromUid': me.uid,
+    'toUid': other.uid,
+    'status': 'pending',
+    'createdAt': FieldValue.serverTimestamp(),
+  });
+  await createNotification(
+    from: me,
+    toUid: other.uid,
+    type: 'friend_request',
+    text: '${me.name} sent you a friend request',
+  );
+}
 
 Future<void> cancelFriendRequest(String me, String other) =>
     db.collection('friendRequests').doc('${me}_$other').delete();
@@ -246,14 +279,20 @@ Future<void> cancelFriendRequest(String me, String other) =>
 Future<void> declineFriendRequest(String me, String from) =>
     db.collection('friendRequests').doc('${from}_$me').delete();
 
-Future<void> acceptFriendRequest(String me, String from) async {
+Future<void> acceptFriendRequest(AppUser me, AppUser from) async {
   final batch = db.batch();
-  batch.set(db.collection('friendships').doc(convIdFor(me, from)), {
-    'users': [me, from],
+  batch.set(db.collection('friendships').doc(convIdFor(me.uid, from.uid)), {
+    'users': [me.uid, from.uid],
     'createdAt': FieldValue.serverTimestamp(),
   });
-  batch.delete(db.collection('friendRequests').doc('${from}_$me'));
+  batch.delete(db.collection('friendRequests').doc('${from.uid}_${me.uid}'));
   await batch.commit();
+  await createNotification(
+    from: me,
+    toUid: from.uid,
+    type: 'friend_accept',
+    text: '${me.name} accepted your friend request',
+  );
 }
 
 Future<void> unfriend(String me, String other) async {
@@ -263,12 +302,19 @@ Future<void> unfriend(String me, String other) async {
   await batch.commit();
 }
 
-Future<void> followUser(String me, String other) =>
-    db.collection('follows').doc('${me}_$other').set({
-      'followerUid': me,
-      'followingUid': other,
-      'createdAt': FieldValue.serverTimestamp(),
-    });
+Future<void> followUser(AppUser me, AppUser other) async {
+  await db.collection('follows').doc('${me.uid}_${other.uid}').set({
+    'followerUid': me.uid,
+    'followingUid': other.uid,
+    'createdAt': FieldValue.serverTimestamp(),
+  });
+  await createNotification(
+    from: me,
+    toUid: other.uid,
+    type: 'follow',
+    text: '${me.name} started following you',
+  );
+}
 
 Future<void> unfollowUser(String me, String other) =>
     db.collection('follows').doc('${me}_$other').delete();
@@ -1281,15 +1327,17 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final me = widget.me;
     final pages = [
+      FeedPage(me: me),
+      ExplorePage(me: me),
       ChatListPage(me: me),
-      SearchPage(me: me),
       FriendsPage(me: me),
       ProfilePage(me: me),
       if (me.isAdmin) AdminPage(me: me),
     ];
     final items = <(IconData, String)>[
+      (CupertinoIcons.house_fill, 'Home'),
+      (CupertinoIcons.compass_fill, 'Explore'),
       (CupertinoIcons.chat_bubble_2_fill, 'Chats'),
-      (CupertinoIcons.search, 'Search'),
       (CupertinoIcons.person_2_fill, 'Friends'),
       (CupertinoIcons.person_fill, 'Profile'),
       if (me.isAdmin) (CupertinoIcons.shield_fill, 'Admin'),
@@ -1323,7 +1371,7 @@ class _HomePageState extends State<HomePage> {
                                   size: 24,
                                   color: tab == i ? purple : textDim),
                             ),
-                            if (i == 0)
+                            if (i == 2)
                               Positioned(
                                 right: -14,
                                 top: -7,
@@ -1372,6 +1420,36 @@ class _HomePageState extends State<HomePage> {
                                                   fontWeight: FontWeight.w800)),
                                         );
                                       },
+                                    );
+                                  },
+                                ),
+                              ),
+                            if (i == 3)
+                              Positioned(
+                                right: -14,
+                                top: -7,
+                                child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                                  stream: db
+                                      .collection('friendRequests')
+                                      .where('toUid', isEqualTo: me.uid)
+                                      .snapshots(),
+                                  builder: (context, rs) {
+                                    final count = rs.data?.docs.length ?? 0;
+                                    if (count <= 0) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 1.5),
+                                      decoration: BoxDecoration(
+                                          color: const Color(0xFFEC4899),
+                                          borderRadius:
+                                              BorderRadius.circular(12)),
+                                      child: Text(count > 99 ? '99+' : '$count',
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800)),
                                     );
                                   },
                                 ),
@@ -1444,7 +1522,10 @@ class _ChatListPageState extends State<ChatListPage> {
         children: [
           PageHeader(
             title: 'Chats',
-            trailing: GestureDetector(
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              NotificationBell(me: me),
+              const SizedBox(width: 10),
+              GestureDetector(
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute(
@@ -1469,7 +1550,8 @@ class _ChatListPageState extends State<ChatListPage> {
                           fontSize: 13)),
                 ]),
               ),
-            ),
+              ),
+            ]),
           ),
           StoryRow(me: me),
           StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
@@ -1539,11 +1621,10 @@ class _ChatListPageState extends State<ChatListPage> {
                     return ListTile(
                       contentPadding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 6),
-                      leading: const CircleAvatar(
-                        radius: 27,
-                        backgroundColor: card2,
-                        child: Icon(CupertinoIcons.person_3_fill,
-                            color: purple, size: 26),
+                      leading: GroupAvatar(
+                        name: (d['name'] ?? 'Group').toString(),
+                        photoUrl: (d['photoUrl'] ?? '').toString(),
+                        size: 54,
                       ),
                       title: Text((d['name'] ?? 'Group').toString(),
                           maxLines: 1,
@@ -1897,9 +1978,94 @@ class ProfilePage extends StatelessWidget {
             const SizedBox(height: 16),
             SongCard(user: me),
           ],
+          HighlightsRow(me: me, uid: me.uid),
           const SizedBox(height: 16),
-          GradientButton(
-              label: 'Edit profile', onTap: () => _edit(context)),
+          Row(children: [
+            Expanded(
+                child: GradientButton(
+                    label: 'Edit profile', onTap: () => _edit(context))),
+            const SizedBox(width: 10),
+            Expanded(
+              child: GestureDetector(
+                onTap: () async {
+                  await Clipboard.setData(
+                      ClipboardData(text: '@${me.username} on Lumi Chat'));
+                  if (context.mounted) {
+                    showToast(context, 'Username copied — share it anywhere');
+                  }
+                },
+                child: Container(
+                  height: 54,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                      color: card,
+                      borderRadius: BorderRadius.circular(18),
+                      border:
+                          Border.all(color: const Color(0xFF232B4D))),
+                  child: const Text('Share profile',
+                      style: TextStyle(
+                          color: textMain, fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+              child: GestureDetector(
+                onTap: () => createPostFlow(context, me),
+                child: Container(
+                  height: 54,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                      color: card,
+                      borderRadius: BorderRadius.circular(18),
+                      border:
+                          Border.all(color: const Color(0xFF232B4D))),
+                  child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(CupertinoIcons.plus_app,
+                            color: textMain, size: 19),
+                        SizedBox(width: 8),
+                        Text('New post',
+                            style: TextStyle(
+                                color: textMain,
+                                fontWeight: FontWeight.w700)),
+                      ]),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: GestureDetector(
+                onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => SavedPostsPage(me: me))),
+                child: Container(
+                  height: 54,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                      color: card,
+                      borderRadius: BorderRadius.circular(18),
+                      border:
+                          Border.all(color: const Color(0xFF232B4D))),
+                  child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(CupertinoIcons.bookmark_fill,
+                            color: textMain, size: 18),
+                        SizedBox(width: 8),
+                        Text('Saved',
+                            style: TextStyle(
+                                color: textMain,
+                                fontWeight: FontWeight.w700)),
+                      ]),
+                ),
+              ),
+            ),
+          ]),
           const SizedBox(height: 12),
           GestureDetector(
             onTap: () => Navigator.push(
@@ -1953,6 +2119,14 @@ class ProfilePage extends StatelessWidget {
                       fontSize: 16)),
             ),
           ),
+          const SizedBox(height: 22),
+          const Text('Posts',
+              style: TextStyle(
+                  color: textMain,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800)),
+          const SizedBox(height: 10),
+          SizedBox(height: 420, child: PostGrid(me: me, uid: me.uid)),
           const SizedBox(height: 22),
           const Center(
               child: Text('Lumi Chat v$appVersionName',
@@ -2014,6 +2188,7 @@ class CountsRow extends StatelessWidget {
           border: Border.all(color: const Color(0xFF232B4D))),
       child: Row(
         children: [
+          Expanded(child: PostCountStat(uid: uid)),
           _count(
               context,
               'Friends',
@@ -2288,8 +2463,7 @@ class RelationshipButtons extends StatelessWidget {
                                     icon: CupertinoIcons.checkmark_circle_fill,
                                     filled: true,
                                     onTap: () async {
-                                      await acceptFriendRequest(
-                                          me.uid, other.uid);
+                                      await acceptFriendRequest(me, other);
                                       if (context.mounted) {
                                         showToast(context,
                                             'You are now friends 🎉');
@@ -2309,8 +2483,7 @@ class RelationshipButtons extends StatelessWidget {
                                     icon: CupertinoIcons.person_badge_plus,
                                     filled: true,
                                     onTap: () async {
-                                      await sendFriendRequest(
-                                          me.uid, other.uid);
+                                      await sendFriendRequest(me, other);
                                       if (context.mounted) {
                                         showToast(
                                             context, 'Friend request sent');
@@ -2325,7 +2498,7 @@ class RelationshipButtons extends StatelessWidget {
                                       : CupertinoIcons.plus,
                                   onTap: () => following
                                       ? unfollowUser(me.uid, other.uid)
-                                      : followUser(me.uid, other.uid),
+                                      : followUser(me, other),
                                 ),
                               ],
                             ),
@@ -2422,8 +2595,10 @@ class UserProfilePage extends StatelessWidget {
                         style:
                             const TextStyle(color: textMain, height: 1.45))),
               ],
+              MutualFriendsLabel(me: me, other: u),
               const SizedBox(height: 22),
               CountsRow(uid: u.uid, me: me),
+              HighlightsRow(me: me, uid: u.uid),
               if (u.songTitle.isNotEmpty || u.songUrl.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 SongCard(user: u),
@@ -2481,6 +2656,14 @@ class UserProfilePage extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(height: 22),
+              const Text('Posts',
+                  style: TextStyle(
+                      color: textMain,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800)),
+              const SizedBox(height: 10),
+              SizedBox(height: 420, child: PostGrid(me: me, uid: u.uid)),
             ],
           );
         },
