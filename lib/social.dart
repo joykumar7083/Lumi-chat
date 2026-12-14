@@ -25,6 +25,8 @@ Future<void> createNotification({
   required String type,
   required String text,
   String targetId = '',
+  String postId = '',
+  String commentId = '',
 }) async {
   if (toUid.isEmpty || toUid == from.uid) return;
   try {
@@ -36,6 +38,8 @@ Future<void> createNotification({
       'type': type,
       'text': text,
       'targetId': targetId,
+      'postId': postId,
+      'commentId': commentId,
       'read': false,
       'createdAt': FieldValue.serverTimestamp(),
     });
@@ -44,6 +48,8 @@ Future<void> createNotification({
     'type': type,
     'fromUid': from.uid,
     'targetId': targetId,
+    'postId': postId,
+    'commentId': commentId,
   });
 }
 
@@ -58,6 +64,24 @@ Future<void> handleNotificationData(Map<String, dynamic> data) async {
     if (!meDoc.exists) return;
     final me = AppUser.fromDoc(meDoc);
     final type = (data['type'] ?? '').toString();
+    final postId = (data['postId'] ?? '').toString();
+    if (type == 'collab_invite' && postId.isNotEmpty) {
+      final ctx = nav.context;
+      await handleCollabInvite(ctx, me, postId);
+      return;
+    }
+    if (postId.isNotEmpty &&
+        const {'comment', 'comment_reply', 'comment_like', 'post_like', 'collab_accept'}
+            .contains(type)) {
+      await openPostById(nav.context, me, postId,
+          commentId: (data['commentId'] ?? '').toString(),
+          openComments: type != 'post_like');
+      return;
+    }
+    if (type == 'follow_request') {
+      nav.push(MaterialPageRoute(builder: (_) => FriendsPage(me: me)));
+      return;
+    }
     if (type == 'group') {
       final gid = (data['groupId'] ?? data['targetId'] ?? '').toString();
       if (gid.isNotEmpty) {
@@ -181,6 +205,14 @@ class NotificationsPage extends StatelessWidget {
         'story_like' => CupertinoIcons.heart_fill,
         'post_like' => CupertinoIcons.heart_fill,
         'comment' => CupertinoIcons.chat_bubble_fill,
+        'comment_reply' => CupertinoIcons.reply,
+        'comment_like' => CupertinoIcons.heart_fill,
+        'follow_request' => CupertinoIcons.person_badge_plus_fill,
+        'follow_accept' => CupertinoIcons.checkmark_circle_fill,
+        'collab_invite' => CupertinoIcons.person_2_fill,
+        'collab_accept' => CupertinoIcons.person_2_fill,
+        'verified' => CupertinoIcons.checkmark_seal_fill,
+        'story_question' => CupertinoIcons.question_circle_fill,
         'chat' => CupertinoIcons.chat_bubble_2_fill,
         'group' => CupertinoIcons.person_3_fill,
         _ => CupertinoIcons.bell_fill,
@@ -194,7 +226,20 @@ class NotificationsPage extends StatelessWidget {
     } catch (_) {}
     if (!context.mounted) return;
     final type = (d['type'] ?? '').toString();
-    if (type == 'friend_request') {
+    final postId = (d['postId'] ?? '').toString();
+    if (type == 'collab_invite' && postId.isNotEmpty) {
+      await handleCollabInvite(context, me, postId);
+      return;
+    }
+    if (postId.isNotEmpty &&
+        const {'comment', 'comment_reply', 'comment_like', 'post_like', 'collab_accept'}
+            .contains(type)) {
+      await openPostById(context, me, postId,
+          commentId: (d['commentId'] ?? '').toString(),
+          openComments: type != 'post_like');
+      return;
+    }
+    if (type == 'friend_request' || type == 'follow_request') {
       Navigator.push(
           context, MaterialPageRoute(builder: (_) => FriendsPage(me: me)));
       return;
@@ -360,7 +405,8 @@ class NotificationsPage extends StatelessWidget {
 
 /// Pick a video from the gallery and upload it to R2 via the Worker.
 /// Returns the public URL, or null if cancelled.
-Future<String?> pickAndUploadVideo() async {
+Future<String?> pickAndUploadVideo(
+    {void Function(double progress)? onProgress}) async {
   final picked = await ImagePicker().pickVideo(
     source: ImageSource.gallery,
     maxDuration: const Duration(seconds: 60),
@@ -376,7 +422,7 @@ Future<String?> pickAndUploadVideo() async {
       : name.endsWith('.webm')
           ? 'video/webm'
           : 'video/mp4';
-  return uploadBytes(bytes, mime);
+  return uploadBytes(bytes, mime, onProgress: onProgress);
 }
 
 /// Full-screen story video with progress reporting for the story bars.
@@ -753,6 +799,20 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
                       }
                     },
                   ),
+                if (!mine)
+                  IconButton(
+                    icon: const Icon(CupertinoIcons.flag,
+                        color: Colors.white),
+                    onPressed: () {
+                      timer?.cancel();
+                      reportContent(context, me,
+                          type: 'story',
+                          targetId: d.id,
+                          targetUid: data['uid'].toString(),
+                          targetPath: 'stories/${d.id}',
+                          preview: (data['caption'] ?? '').toString());
+                    },
+                  ),
                 IconButton(
                   icon:
                       const Icon(CupertinoIcons.xmark, color: Colors.white),
@@ -761,7 +821,10 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
               ]),
             ),
             const Spacer(),
-            if ((data['caption'] ?? '').toString().isNotEmpty)
+            StoryStickersOverlay(me: me, story: d),
+            if (((data['overlayText'] ?? data['caption']) ?? '')
+                .toString()
+                .isNotEmpty)
               Container(
                 width: double.infinity,
                 margin: const EdgeInsets.fromLTRB(20, 0, 20, 14),
@@ -769,9 +832,15 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
                 decoration: BoxDecoration(
                     color: Colors.black54,
                     borderRadius: BorderRadius.circular(16)),
-                child: Text(data['caption'].toString(),
+                child: Text((data['overlayText'] ?? data['caption']).toString(),
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white, fontSize: 16)),
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        shadows: [
+                          Shadow(color: Colors.black87, blurRadius: 8)
+                        ])),
               ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 22),
