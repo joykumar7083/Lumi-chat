@@ -434,40 +434,94 @@ Future<bool> confirmDialog(BuildContext context, String title, String body,
 // Badge + avatar widgets
 // ---------------------------------------------------------------------------
 
-class BadgePill extends StatelessWidget {
+class BadgePill extends StatefulWidget {
   final String badge;
   const BadgePill({super.key, required this.badge});
 
   @override
+  State<BadgePill> createState() => _BadgePillState();
+}
+
+class _BadgePillState extends State<BadgePill>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 2),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final (label, icon, color) = switch (badge) {
-      'developer' => ('Developer', Icons.emoji_events, const Color(0xFFF5C542)),
-      'moderator' => ('Moderator', CupertinoIcons.shield_fill, const Color(0xFF4F8CFF)),
-      'vip' => ('VIP', Icons.diamond, const Color(0xFF2DD4BF)),
-      'premium' => ('Premium', CupertinoIcons.star_fill, const Color(0xFFA78BFA)),
-      'verified' => ('Verified', CupertinoIcons.checkmark_seal_fill, const Color(0xFF38BDF8)),
-      _ => ('', CupertinoIcons.circle, Colors.transparent),
+    final (icon, colors) = switch (widget.badge) {
+      'developer' => (
+          Icons.code_rounded,
+          const [Color(0xFFFFE08A), Color(0xFFF5C542), Color(0xFFB7791F)]
+        ),
+      'moderator' => (
+          CupertinoIcons.shield_fill,
+          const [Color(0xFF93C5FD), Color(0xFF4F8CFF), Color(0xFF1E40AF)]
+        ),
+      'vip' => (
+          Icons.diamond,
+          const [Color(0xFF99F6E4), Color(0xFF2DD4BF), Color(0xFF0F766E)]
+        ),
+      'premium' => (
+          CupertinoIcons.star_fill,
+          const [Color(0xFFDDD6FE), Color(0xFFA78BFA), Color(0xFF6D28D9)]
+        ),
+      'verified' => (
+          CupertinoIcons.checkmark_seal_fill,
+          const [Color(0xFFBAE6FD), Color(0xFF38BDF8), Color(0xFF0369A1)]
+        ),
+      _ => (CupertinoIcons.circle, const [Colors.transparent]),
     };
-    if (label.isEmpty) return const SizedBox.shrink();
-    final dark = badge == 'developer' || badge == 'vip';
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(colors: [color, color.withValues(alpha: 0.75)]),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: dark ? Colors.black87 : Colors.white),
-          const SizedBox(width: 4),
-          Text(label,
-              style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: dark ? Colors.black87 : Colors.white)),
-        ],
-      ),
+    if (widget.badge == 'none' || colors.length < 2) {
+      return const SizedBox.shrink();
+    }
+
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, _) {
+        final t = _c.value;
+        // Triangle wave 0 -> 1 -> 0 for a smooth pulsing glow.
+        final glow = t < 0.5 ? t * 2 : (1 - t) * 2;
+        return Container(
+          width: 26,
+          height: 26,
+          padding: const EdgeInsets.all(1.6),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: SweepGradient(
+              colors: [...colors, colors.first],
+              transform: GradientRotation(t * 2 * 3.14159),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: colors[1].withValues(alpha: 0.25 + 0.45 * glow),
+                blurRadius: 6 + 6 * glow,
+                spreadRadius: 0.5,
+              ),
+            ],
+          ),
+          child: Container(
+            alignment: Alignment.center,
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              color: Color(0xFF05070D),
+            ),
+            child: ShaderMask(
+              shaderCallback: (rect) =>
+                  LinearGradient(colors: colors).createShader(rect),
+              child: Icon(icon, size: 14, color: Colors.white),
+            ),
+          ),
+        );
+      },
     );
   }
 }
