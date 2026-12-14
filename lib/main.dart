@@ -686,17 +686,33 @@ class _LoginPageState extends State<LoginPage> {
         if (!RegExp(r'^[a-z0-9_.]+$').hasMatch(username)) {
           throw 'Username-e sudhu choto hater letter, number, _ . hobe';
         }
-        final taken = await db
-            .collection('users')
-            .where('username', isEqualTo: username)
-            .limit(1)
-            .get();
-        if (taken.docs.isNotEmpty) throw 'Ei username already neya hoyeche';
-        final cred = await auth.createUserWithEmailAndPassword(
-            email: email, password: pass);
+        UserCredential cred;
+        try {
+          cred = await auth.createUserWithEmailAndPassword(
+              email: email, password: pass);
+        } on FirebaseAuthException catch (e) {
+          if (e.code != 'email-already-in-use') rethrow;
+          // Auth account exists but profile may be missing (earlier failed
+          // signup) - sign in and finish creating the profile below.
+          cred = await auth.signInWithEmailAndPassword(
+              email: email, password: pass);
+        }
+        final existing =
+            await db.collection('users').doc(cred.user!.uid).get();
+        if (!existing.exists) {
+          final taken = await db
+              .collection('users')
+              .where('username', isEqualTo: username)
+              .limit(1)
+              .get();
+          if (taken.docs.isNotEmpty) {
+            throw 'Ei username already neya hoyeche';
+          }
+        }
         final isDev = email.toLowerCase() == adminEmail ||
             username == adminUsername;
-        await db.collection('users').doc(cred.user!.uid).set({
+        if (!existing.exists) {
+          await db.collection('users').doc(cred.user!.uid).set({
           'name': name,
           'username': username,
           'email': email,
@@ -709,8 +725,9 @@ class _LoginPageState extends State<LoginPage> {
           'banned': false,
           'online': true,
           'lastSeen': FieldValue.serverTimestamp(),
-          'createdAt': FieldValue.serverTimestamp(),
-        });
+            'createdAt': FieldValue.serverTimestamp(),
+          });
+        }
       } else {
         await auth.signInWithEmailAndPassword(email: email, password: pass);
       }
