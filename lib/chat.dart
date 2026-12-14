@@ -277,7 +277,7 @@ class _ChatPageState extends State<ChatPage> {
     if (uploadingImage) return;
     setState(() => uploadingImage = true);
     try {
-      final url = await pickAndUploadImage();
+      final url = await pickAndUploadImage(kind: ImageCropKind.chat);
       if (url != null && mounted) await _send(imageUrl: url);
     } catch (e) {
       if (mounted) {
