@@ -116,6 +116,7 @@ class _ChatPageState extends State<ChatPage> {
   String? replyId;
   Timer? _typingTimer;
   bool _typing = false;
+  bool _convReady = false;
   final Set<String> _seenMarked = {};
 
   DocumentReference<Map<String, dynamic>> get convRef => db
@@ -125,6 +126,19 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void initState() {
     super.initState();
+    _ensureConversation();
+  }
+
+  // The Firestore rules read participants from the conversation document,
+  // so it must exist before listening to or adding messages. Without this,
+  // a brand-new chat is permission-denied and the spinner never stops.
+  Future<void> _ensureConversation() async {
+    try {
+      await convRef.set({
+        'participants': [widget.me.uid, widget.other.uid],
+      }, SetOptions(merge: true));
+    } catch (_) {}
+    if (mounted) setState(() => _convReady = true);
     _markRead();
   }
 
@@ -174,6 +188,11 @@ class _ChatPageState extends State<ChatPage> {
         : imageUrl != null
             ? 'image'
             : 'text';
+    // Conversation document first: the rules check its participants
+    // before allowing a message to be created.
+    await convRef.set({
+      'participants': [widget.me.uid, widget.other.uid],
+    }, SetOptions(merge: true));
     await convRef.collection('messages').add({
       'senderId': widget.me.uid,
       'senderName': widget.me.name,
@@ -307,6 +326,9 @@ class _ChatPageState extends State<ChatPage> {
       builder: (context, usnap) {
         final other = usnap.data ?? widget.other;
         return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+          // Restart once the conversation document exists, in case the
+          // first listen was denied because it did not exist yet.
+          key: ValueKey(_convReady),
           stream: convRef.snapshots(),
           builder: (context, csnap) {
             final conv = csnap.data?.data() ?? <String, dynamic>{};
@@ -431,13 +453,24 @@ class _ChatPageState extends State<ChatPage> {
               ),
               body: Column(children: [
                 Expanded(
-                  child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  child: !_convReady
+                      ? const Center(
+                          child: CircularProgressIndicator(color: purple))
+                      : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                     stream: convRef
                         .collection('messages')
                         .orderBy('createdAt', descending: true)
                         .limit(200)
                         .snapshots(),
                     builder: (context, snap) {
+                      if (snap.hasError) {
+                        return const EmptyState(
+                          icon: CupertinoIcons.exclamationmark_triangle,
+                          title: 'Could not load messages',
+                          subtitle:
+                              'Close this chat and open it again. If it keeps happening, check the Firestore rules.',
+                        );
+                      }
                       if (!snap.hasData) {
                         return const Center(
                             child: CircularProgressIndicator(color: purple));
