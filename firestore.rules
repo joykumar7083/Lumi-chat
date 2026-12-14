@@ -87,7 +87,10 @@ service cloud.firestore {
                 == resource.data.get('text', '')
               || (resource.data.senderId == request.auth.uid
                   && request.resource.data.get('deleted', false) == true));
-        allow delete: if isAdmin();
+        allow delete: if isAdmin()
+          || (notBanned() && request.auth.uid in participants()
+              && (resource.data.get('vanish', false) == true
+                  || resource.data.get('viewOnce', false) == true));
       }
     }
 
@@ -138,10 +141,12 @@ service cloud.firestore {
     match /follows/{fid} {
       allow read: if notBanned();
       allow create: if notBanned()
-        && request.resource.data.followerUid == request.auth.uid
-        && request.resource.data.followingUid != request.auth.uid
+        && request.resource.data.followerUid != request.resource.data.followingUid
         && fid == request.resource.data.followerUid + '_'
-                  + request.resource.data.followingUid;
+                  + request.resource.data.followingUid
+        && (request.resource.data.followerUid == request.auth.uid
+            || (request.resource.data.followingUid == request.auth.uid
+                && exists(/databases/$(database)/documents/followRequests/$(request.resource.data.followerUid + '_' + request.resource.data.followingUid))));
       allow update: if isAdmin();
       allow delete: if notBanned()
         && (request.auth.uid == resource.data.followerUid || isAdmin());
@@ -177,7 +182,7 @@ service cloud.firestore {
       allow update: if notBanned()
         && (request.auth.uid == resource.data.uid
             || request.resource.data.diff(resource.data)
-                 .affectedKeys().hasOnly(['viewers', 'likes']));
+                 .affectedKeys().hasOnly(['viewers', 'likes', 'pollVotes', 'questionAnswers']));
       allow delete: if notBanned()
         && (request.auth.uid == resource.data.uid || isAdmin());
     }
@@ -257,7 +262,10 @@ service cloud.firestore {
                 == resource.data.get('text', '')
               || (resource.data.senderId == request.auth.uid
                   && request.resource.data.get('deleted', false) == true));
-        allow delete: if isAdmin();
+        allow delete: if isAdmin()
+          || (notBanned() && request.auth.uid in groupMembers()
+              && (resource.data.get('vanish', false) == true
+                  || resource.data.get('viewOnce', false) == true));
       }
     }
 
@@ -289,7 +297,10 @@ service cloud.firestore {
         && (request.auth.uid == resource.data.uid
             || isAdmin()
             || request.resource.data.diff(resource.data)
-                 .affectedKeys().hasOnly(['likes', 'commentsCount']));
+                 .affectedKeys().hasOnly(['likes', 'commentsCount'])
+            || (request.auth.uid == resource.data.get('collabUid', '')
+                && request.resource.data.diff(resource.data)
+                     .affectedKeys().hasOnly(['collabStatus'])));
       allow delete: if notBanned()
         && (request.auth.uid == resource.data.uid || isAdmin());
 
@@ -297,7 +308,10 @@ service cloud.firestore {
         allow read: if notBanned();
         allow create: if notBanned()
           && request.resource.data.uid == request.auth.uid;
-        allow update: if isAdmin();
+        allow update: if notBanned()
+          && (isAdmin()
+              || request.resource.data.diff(resource.data)
+                   .affectedKeys().hasOnly(['likes']));
         allow delete: if notBanned()
           && (request.auth.uid == resource.data.uid || isAdmin());
       }
@@ -314,6 +328,72 @@ service cloud.firestore {
       allow update: if isAdmin();
       allow delete: if signedIn()
         && (request.auth.uid == resource.data.uid || isAdmin());
+    }
+
+    // Follow requests (private accounts): deterministic id.
+    match /followRequests/{rid} {
+      allow read: if notBanned()
+        && (request.auth.uid == resource.data.fromUid
+            || request.auth.uid == resource.data.toUid || isAdmin());
+      allow create: if notBanned()
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid != request.auth.uid
+        && request.resource.data.status == 'pending'
+        && rid == request.resource.data.fromUid + '_'
+                  + request.resource.data.toUid;
+      allow update: if isAdmin();
+      allow delete: if notBanned()
+        && (request.auth.uid == resource.data.fromUid
+            || request.auth.uid == resource.data.toUid || isAdmin());
+    }
+
+    // Reports: users create, only admin reads/reviews.
+    match /reports/{rid} {
+      allow read: if isAdmin();
+      allow create: if notBanned()
+        && request.resource.data.reporterUid == request.auth.uid
+        && request.resource.data.status == 'pending';
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // Verified badge requests: own doc, admin reviews.
+    match /verifiedRequests/{uid} {
+      allow read: if signedIn()
+        && (request.auth.uid == uid || isAdmin());
+      allow create: if notBanned()
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.status == 'pending';
+      allow update: if isAdmin();
+      allow delete: if signedIn()
+        && (request.auth.uid == uid || isAdmin());
+    }
+
+    // Broadcast channels: signed-in read, admin creates/posts,
+    // followers toggle themselves, anyone signed-in may react.
+    match /channels/{cid} {
+      allow read: if notBanned();
+      allow create: if isAdmin()
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if notBanned()
+        && (isAdmin()
+            || request.auth.uid == resource.data.ownerUid
+            || request.resource.data.diff(resource.data)
+                 .affectedKeys().hasOnly(['followers']));
+      allow delete: if isAdmin();
+
+      match /messages/{mid} {
+        allow read: if notBanned();
+        allow create: if notBanned()
+          && request.resource.data.senderId == request.auth.uid
+          && (isAdmin()
+              || request.auth.uid == get(/databases/$(database)/documents/channels/$(cid)).data.ownerUid);
+        allow update: if notBanned()
+          && request.resource.data.diff(resource.data)
+               .affectedKeys().hasOnly(['reactions']);
+        allow delete: if isAdmin();
+      }
     }
 
     // App config: update / maintenance control. Read signed-in, write admin.
