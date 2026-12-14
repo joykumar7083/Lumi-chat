@@ -233,7 +233,8 @@ class _ChatPageState extends State<ChatPage> {
       },
     }, SetOptions(merge: true));
     await _updateStreak();
-    pushNotify(widget.other.uid, widget.me.name, preview);
+    pushNotify(widget.other.uid, widget.me.name, preview,
+        data: {'type': 'chat', 'chatUid': widget.me.uid});
   }
 
   Future<void> _updateStreak() async {
