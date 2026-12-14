@@ -92,7 +92,7 @@ jobs:
               s = re.sub(r'minSdk\s*=\s*\d+', 'minSdk = 23', s)
               if 'coreLibraryDesugaringEnabled' not in s:
                   s = s.replace('compileOptions {',
-                                'compileOptions {\n        coreLibraryDesugaringEnabled = true', 1)
+                                'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
               if 'desugar_jdk_libs' not in s:
                   s += '\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
               return s
@@ -123,6 +123,16 @@ jobs:
           assert 'com.google.gms.google-services' in settings, 'settings plugin missing'
           assert 'com.google.gms.google-services' in app, 'app plugin missing'
           assert '23' in app, 'minSdk patch missing'
+          # --- AndroidManifest: RECORD_AUDIO + POST_NOTIFICATIONS ---
+          manifest = 'android/app/src/main/AndroidManifest.xml'
+          ms = open(manifest).read()
+          for perm in ['android.permission.RECORD_AUDIO',
+                       'android.permission.POST_NOTIFICATIONS']:
+              if perm not in ms:
+                  ms = ms.replace('<application',
+                      '<uses-permission android:name="' + perm + '"/>\n    <application', 1)
+          open(manifest, 'w').write(ms)
+          assert 'RECORD_AUDIO' in open(manifest).read(), 'manifest patch missing'
           print('gradle patch OK')
           PY
 
