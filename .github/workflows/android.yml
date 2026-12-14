@@ -48,7 +48,7 @@ jobs:
               "android/app/src/main/res/mipmap-$1/ic_launcher.png"
           done
 
-      - name: Patch Gradle for google-services + minSdk 23
+      - name: Patch Gradle + manifest (google-services, minSdk 23, permissions, uCrop)
         run: |
           python3 - <<'PY'
           import os, re, sys
@@ -123,7 +123,7 @@ jobs:
           assert 'com.google.gms.google-services' in settings, 'settings plugin missing'
           assert 'com.google.gms.google-services' in app, 'app plugin missing'
           assert '23' in app, 'minSdk patch missing'
-          # --- AndroidManifest: RECORD_AUDIO + POST_NOTIFICATIONS ---
+          # --- AndroidManifest: permissions + uCrop activity (image_cropper) ---
           manifest = 'android/app/src/main/AndroidManifest.xml'
           ms = open(manifest).read()
           for perm in ['android.permission.RECORD_AUDIO',
@@ -131,8 +131,19 @@ jobs:
               if perm not in ms:
                   ms = ms.replace('<application',
                       '<uses-permission android:name="' + perm + '"/>\n    <application', 1)
+          if 'com.yalantis.ucrop.UCropActivity' not in ms:
+              ucrop = ('        <activity\n'
+                       '            android:name="com.yalantis.ucrop.UCropActivity"\n'
+                       '            android:screenOrientation="portrait"\n'
+                       '            android:theme="@style/Theme.AppCompat.NoActionBar"/>\n'
+                       '    </application>')
+              assert '</application>' in ms, 'manifest has no </application>'
+              ms = ms.replace('</application>', ucrop, 1)
           open(manifest, 'w').write(ms)
-          assert 'RECORD_AUDIO' in open(manifest).read(), 'manifest patch missing'
+          ms = open(manifest).read()
+          assert 'RECORD_AUDIO' in ms, 'manifest RECORD_AUDIO patch missing'
+          assert 'POST_NOTIFICATIONS' in ms, 'manifest POST_NOTIFICATIONS patch missing'
+          assert 'com.yalantis.ucrop.UCropActivity' in ms, 'manifest UCropActivity patch missing'
           print('gradle patch OK')
           PY
 
