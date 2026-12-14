@@ -56,25 +56,89 @@ class FriendsPage extends StatelessWidget {
                 builder: (context, snap) {
                   final docs = snap.data?.docs ?? [];
                   if (docs.isEmpty) return const SizedBox.shrink();
+                  final sorted = [...docs]..sort((a, b) =>
+                      ((b.data()['createdAt'] as Timestamp?)
+                                  ?.millisecondsSinceEpoch ??
+                              0)
+                          .compareTo((a.data()['createdAt'] as Timestamp?)
+                                  ?.millisecondsSinceEpoch ??
+                              0));
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _section('Friend requests (${docs.length})'),
-                      for (final d in docs)
-                        tile(d.data()['fromUid'].toString(), [
-                          act(CupertinoIcons.checkmark_circle_fill,
-                              const Color(0xFF34D399), () async {
-                            await acceptFriendRequest(
-                                me.uid, d.data()['fromUid'].toString());
-                            if (context.mounted) {
-                              showToast(context, 'You are now friends 🎉');
-                            }
+                      for (final d in sorted)
+                        if (byId[d.data()['fromUid'].toString()] != null)
+                          Builder(builder: (context) {
+                            final u = byId[d.data()['fromUid'].toString()]!;
+                            return Container(
+                              margin:
+                                  const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                  color: card,
+                                  borderRadius: BorderRadius.circular(20)),
+                              child: Column(children: [
+                                Row(children: [
+                                  Avatar(user: u, size: 54),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          NameWithBadge(user: u, fontSize: 16),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                              '@${u.username} • ${relativeTime(d.data()['createdAt'] as Timestamp?)}',
+                                              style: const TextStyle(
+                                                  color: textDim,
+                                                  fontSize: 12.5)),
+                                          const Text(
+                                              'sent you a friend request',
+                                              style: TextStyle(
+                                                  color: textDim,
+                                                  fontSize: 12.5)),
+                                        ]),
+                                  ),
+                                ]),
+                                const SizedBox(height: 12),
+                                Row(children: [
+                                  Expanded(
+                                    child: GradientButton(
+                                      label: 'Accept',
+                                      onTap: () async {
+                                        await acceptFriendRequest(me, u);
+                                        if (context.mounted) {
+                                          showToast(context,
+                                              'You are now friends 🎉');
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: GestureDetector(
+                                      onTap: () => declineFriendRequest(
+                                          me.uid, u.uid),
+                                      child: Container(
+                                        height: 54,
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                            color: card2,
+                                            borderRadius:
+                                                BorderRadius.circular(18)),
+                                        child: const Text('Decline',
+                                            style: TextStyle(
+                                                color: textMain,
+                                                fontWeight: FontWeight.w700)),
+                                      ),
+                                    ),
+                                  ),
+                                ]),
+                              ]),
+                            );
                           }),
-                          act(CupertinoIcons.xmark_circle_fill,
-                              const Color(0xFFFF6B6B),
-                              () => declineFriendRequest(
-                                  me.uid, d.data()['fromUid'].toString())),
-                        ]),
                     ],
                   );
                 },
@@ -1087,6 +1151,7 @@ class MessageBubble extends StatelessWidget {
   final Map<String, dynamic> data;
   final DocumentReference<Map<String, dynamic>> docRef;
   final String? senderName;
+  final String senderBadge;
   final bool seen;
   final bool showSeen;
   final void Function(Map<String, dynamic> data, String id)? onReply;
@@ -1096,6 +1161,7 @@ class MessageBubble extends StatelessWidget {
     required this.data,
     required this.docRef,
     this.senderName,
+    this.senderBadge = 'none',
     this.seen = false,
     this.showSeen = false,
     this.onReply,
@@ -1229,11 +1295,21 @@ class MessageBubble extends StatelessWidget {
               if (senderName != null && !mine)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 4),
-                  child: Text(senderName!,
-                      style: const TextStyle(
-                          color: Color(0xFFA78BFA),
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Flexible(
+                      child: Text(senderName!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Color(0xFFA78BFA),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                    if (senderBadge != 'none') ...[
+                      const SizedBox(width: 6),
+                      BadgePill(badge: senderBadge),
+                    ],
+                  ]),
                 ),
               if (deleted)
                 const Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1434,7 +1510,8 @@ class ForwardPage extends StatelessWidget {
                             'unread.$id': FieldValue.increment(1),
                           }, SetOptions(merge: true));
                           await ref.collection('messages').add(_payload());
-                          pushNotify(id, me.name, _preview());
+                          pushNotify(id, me.name, _preview(),
+                              data: {'type': 'chat', 'chatUid': me.uid});
                           if (context.mounted) {
                             Navigator.pop(context);
                             showToast(context, 'Message forwarded');
@@ -1454,11 +1531,10 @@ class ForwardPage extends StatelessWidget {
                 return Column(children: [
                   for (final d in docs)
                     ListTile(
-                      leading: const CircleAvatar(
-                        radius: 24,
-                        backgroundColor: card2,
-                        child: Icon(CupertinoIcons.person_3_fill,
-                            color: purple),
+                      leading: GroupAvatar(
+                        name: (d.data()['name'] ?? 'Group').toString(),
+                        photoUrl: (d.data()['photoUrl'] ?? '').toString(),
+                        size: 48,
                       ),
                       title: Text((d.data()['name'] ?? 'Group').toString(),
                           style: const TextStyle(
@@ -1645,7 +1721,7 @@ class StoryRow extends StatelessWidget {
   Future<void> _addStory(BuildContext context) async {
     final captionC = TextEditingController();
     var closeOnly = false;
-    final ok = await showModalBottomSheet<bool>(
+    final choice = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: card,
@@ -1689,16 +1765,28 @@ class StoryRow extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 20),
-                GradientButton(
-                    label: 'Choose photo',
-                    onTap: () => Navigator.pop(ctx, true)),
+                Row(children: [
+                  Expanded(
+                    child: GradientButton(
+                        label: '📷 Photo',
+                        onTap: () => Navigator.pop(ctx, 'photo')),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: GradientButton(
+                        label: '🎬 Video',
+                        onTap: () => Navigator.pop(ctx, 'video')),
+                  ),
+                ]),
               ]),
         ),
       ),
     );
-    if (ok != true || !context.mounted) return;
+    if (choice == null || !context.mounted) return;
     try {
-      final url = await pickAndUploadImage();
+      final isVideo = choice == 'video';
+      final url =
+          isVideo ? await pickAndUploadVideo() : await pickAndUploadImage();
       if (url == null) return;
       final now = DateTime.now();
       await db.collection('stories').add({
@@ -1706,8 +1794,11 @@ class StoryRow extends StatelessWidget {
         'name': me.name,
         'username': me.username,
         'photoUrl': me.photoUrl,
-        'imageUrl': url,
+        'type': isVideo ? 'video' : 'image',
+        'mediaUrl': url,
+        'imageUrl': isVideo ? '' : url,
         'caption': captionC.text.trim(),
+        'likes': <String>[],
         'closeFriendsOnly': closeOnly,
         'viewers': <String>[],
         'createdAt': Timestamp.fromDate(now),
@@ -1912,214 +2003,6 @@ class StoryRow extends StatelessWidget {
   }
 }
 
-class StoryViewerPage extends StatefulWidget {
-  final AppUser me;
-  final List<QueryDocumentSnapshot<Map<String, dynamic>>> stories;
-  const StoryViewerPage({super.key, required this.me, required this.stories});
-  @override
-  State<StoryViewerPage> createState() => _StoryViewerPageState();
-}
-
-class _StoryViewerPageState extends State<StoryViewerPage> {
-  int index = 0;
-  Timer? timer;
-  double progress = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    _start();
-  }
-
-  @override
-  void dispose() {
-    timer?.cancel();
-    super.dispose();
-  }
-
-  void _start() {
-    timer?.cancel();
-    progress = 0;
-    _markViewed();
-    timer = Timer.periodic(const Duration(milliseconds: 100), (_) {
-      if (!mounted) return;
-      setState(() => progress += 0.02);
-      if (progress >= 1) _next();
-    });
-  }
-
-  Future<void> _markViewed() async {
-    final d = widget.stories[index];
-    if (d.data()['uid'] == widget.me.uid) return;
-    try {
-      await d.reference.update({
-        'viewers': FieldValue.arrayUnion([widget.me.uid])
-      });
-    } catch (_) {}
-  }
-
-  void _next() {
-    if (index < widget.stories.length - 1) {
-      setState(() => index++);
-      _start();
-    } else {
-      timer?.cancel();
-      Navigator.pop(context);
-    }
-  }
-
-  void _prev() {
-    if (index > 0) {
-      setState(() => index--);
-      _start();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final d = widget.stories[index];
-    final data = d.data();
-    final mine = data['uid'] == widget.me.uid;
-    final viewers = List<String>.from(data['viewers'] ?? const []);
-    return Scaffold(
-      backgroundColor: Colors.black,
-      body: Stack(children: [
-        Positioned.fill(
-          child: Image.network(data['imageUrl'].toString(),
-              fit: BoxFit.cover,
-              loadingBuilder: (_, child, p) => p == null
-                  ? child
-                  : const Center(
-                      child: CircularProgressIndicator(color: purple)),
-              errorBuilder: (_, __, ___) => const Center(
-                  child: Icon(CupertinoIcons.photo,
-                      color: textDim, size: 64))),
-        ),
-        Positioned.fill(
-          child: Row(children: [
-            Expanded(
-                child: GestureDetector(
-                    behavior: HitTestBehavior.opaque, onTap: _prev)),
-            Expanded(
-                child: GestureDetector(
-                    behavior: HitTestBehavior.opaque, onTap: _next)),
-          ]),
-        ),
-        SafeArea(
-          child: Column(children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-              child: Row(children: [
-                for (var i = 0; i < widget.stories.length; i++)
-                  Expanded(
-                    child: Container(
-                      margin: EdgeInsets.only(
-                          right: i == widget.stories.length - 1 ? 0 : 5),
-                      height: 3.5,
-                      decoration: BoxDecoration(
-                          color: Colors.white30,
-                          borderRadius: BorderRadius.circular(4)),
-                      child: FractionallySizedBox(
-                        alignment: Alignment.centerLeft,
-                        widthFactor:
-                            i < index ? 1 : (i == index ? progress : 0),
-                        child: Container(
-                          decoration: BoxDecoration(
-                              color: Colors.white,
-                              borderRadius: BorderRadius.circular(4)),
-                        ),
-                      ),
-                    ),
-                  ),
-              ]),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 8, 0),
-              child: Row(children: [
-                CircleAvatar(
-                  radius: 19,
-                  backgroundColor: card2,
-                  backgroundImage:
-                      (data['photoUrl'] ?? '').toString().isNotEmpty
-                          ? NetworkImage(data['photoUrl'].toString())
-                          : null,
-                  child: (data['photoUrl'] ?? '').toString().isEmpty
-                      ? const Icon(CupertinoIcons.person,
-                          color: Colors.white, size: 18)
-                      : null,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text((data['name'] ?? '').toString(),
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700)),
-                        Text(
-                            '${timeLabel(data['createdAt'] as Timestamp?)}${data['closeFriendsOnly'] == true ? ' • Close friends 💚' : ''}',
-                            style: const TextStyle(
-                                color: Colors.white70, fontSize: 12)),
-                      ]),
-                ),
-                if (mine)
-                  IconButton(
-                    icon: const Icon(CupertinoIcons.trash,
-                        color: Colors.white),
-                    onPressed: () async {
-                      timer?.cancel();
-                      final ok = await confirmDialog(context,
-                          'Delete story?', 'This story will be removed.',
-                          action: 'Delete', destructive: true);
-                      if (ok) {
-                        await d.reference.delete();
-                        if (context.mounted) Navigator.pop(context);
-                      } else {
-                        _start();
-                      }
-                    },
-                  ),
-                IconButton(
-                  icon:
-                      const Icon(CupertinoIcons.xmark, color: Colors.white),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ]),
-            ),
-            const Spacer(),
-            if ((data['caption'] ?? '').toString().isNotEmpty)
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                    color: Colors.black54,
-                    borderRadius: BorderRadius.circular(16)),
-                child: Text(data['caption'].toString(),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white, fontSize: 16)),
-              ),
-            if (mine)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 22),
-                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  const Icon(CupertinoIcons.eye_fill,
-                      color: Colors.white70, size: 18),
-                  const SizedBox(width: 7),
-                  Text('${viewers.length} views',
-                      style: const TextStyle(color: Colors.white70)),
-                ]),
-              )
-            else
-              const SizedBox(height: 22),
-          ]),
-        ),
-      ]),
-    );
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Group chat
 // ---------------------------------------------------------------------------
@@ -2307,6 +2190,9 @@ class _GroupChatPageState extends State<GroupChatPage> {
     await groupRef.collection('groupMessages').add({
       'senderId': widget.me.uid,
       'senderName': widget.me.name,
+      'senderPhoto': widget.me.photoUrl,
+      'senderBadge': widget.me.badge,
+      'senderUsername': widget.me.username,
       'text': text,
       'type': type,
       'imageUrl': imageUrl ?? '',
@@ -2342,7 +2228,8 @@ class _GroupChatPageState extends State<GroupChatPage> {
     });
     for (final m in members) {
       if (m != widget.me.uid) {
-        pushNotify(m, '$gname • ${widget.me.name}', preview);
+        pushNotify(m, '$gname • ${widget.me.name}', preview,
+            data: {'type': 'group', 'groupId': widget.groupId});
       }
     }
   }
@@ -2387,11 +2274,10 @@ class _GroupChatPageState extends State<GroupChatPage> {
                         me: widget.me, groupId: widget.groupId)),
               ),
               child: Row(children: [
-                const CircleAvatar(
-                  radius: 20,
-                  backgroundColor: card2,
-                  child:
-                      Icon(CupertinoIcons.person_3_fill, color: purple),
+                GroupAvatar(
+                  name: (g['name'] ?? 'Group').toString(),
+                  photoUrl: (g['photoUrl'] ?? '').toString(),
+                  size: 40,
                 ),
                 const SizedBox(width: 11),
                 Expanded(
@@ -2448,21 +2334,82 @@ class _GroupChatPageState extends State<GroupChatPage> {
                         title: 'No messages yet',
                         subtitle: 'Send the first message to the group.');
                   }
-                  return ListView.builder(
-                    reverse: true,
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                    itemCount: docs.length,
-                    itemBuilder: (context, i) {
-                      final d = docs[i].data();
-                      return MessageBubble(
-                        me: widget.me,
-                        data: d,
-                        docRef: docs[i].reference,
-                        senderName: (d['senderName'] ?? '').toString(),
-                        onReply: (data, id) => setState(() {
-                          replyData = data;
-                          replyId = id;
-                        }),
+                  return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: db.collection('users').snapshots(),
+                    builder: (context, usersSnap) {
+                      final byId = <String, AppUser>{
+                        for (final u in usersSnap.data?.docs ?? [])
+                          u.id: AppUser.fromDoc(u)
+                      };
+                      return ListView.builder(
+                        reverse: true,
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                        itemCount: docs.length,
+                        itemBuilder: (context, i) {
+                          final d = docs[i].data();
+                          final senderId = (d['senderId'] ?? '').toString();
+                          final mine = senderId == widget.me.uid;
+                          final sender = byId[senderId];
+                          final bubble = MessageBubble(
+                            me: widget.me,
+                            data: d,
+                            docRef: docs[i].reference,
+                            senderName: mine
+                                ? null
+                                : (sender?.name ??
+                                    (d['senderName'] ?? '').toString()),
+                            senderBadge: sender?.badge ??
+                                (d['senderBadge'] ?? 'none').toString(),
+                            onReply: (data, id) => setState(() {
+                              replyData = data;
+                              replyId = id;
+                            }),
+                          );
+                          if (mine) return bubble;
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              GestureDetector(
+                                onTap: sender == null
+                                    ? null
+                                    : () => Navigator.push(
+                                          context,
+                                          MaterialPageRoute(
+                                              builder: (_) => UserProfilePage(
+                                                  me: widget.me,
+                                                  other: sender)),
+                                        ),
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.only(right: 8, bottom: 8),
+                                  child: sender != null
+                                      ? Avatar(user: sender, size: 34)
+                                      : CircleAvatar(
+                                          radius: 17,
+                                          backgroundColor: card2,
+                                          backgroundImage:
+                                              (d['senderPhoto'] ?? '')
+                                                      .toString()
+                                                      .isNotEmpty
+                                                  ? NetworkImage(
+                                                      d['senderPhoto']
+                                                          .toString())
+                                                  : null,
+                                          child: (d['senderPhoto'] ?? '')
+                                                  .toString()
+                                                  .isEmpty
+                                              ? const Icon(
+                                                  CupertinoIcons.person,
+                                                  color: Colors.white,
+                                                  size: 16)
+                                              : null,
+                                        ),
+                                ),
+                              ),
+                              Expanded(child: bubble),
+                            ],
+                          );
+                        },
                       );
                     },
                   );
@@ -2602,6 +2549,20 @@ class GroupInfoPage extends StatelessWidget {
     }
   }
 
+  Future<void> _changePhoto(BuildContext context) async {
+    try {
+      final url = await pickAndUploadImage();
+      if (url == null) return;
+      await groupRef.update({'photoUrl': url});
+      if (context.mounted) showToast(context, 'Group photo updated');
+    } catch (e) {
+      if (context.mounted) {
+        showToast(context, e.toString().replaceFirst('Exception: ', ''),
+            error: true);
+      }
+    }
+  }
+
   Future<void> _addMember(
       BuildContext context, List<String> members) async {
     final usersSnap = await db.collection('users').get();
@@ -2692,12 +2653,32 @@ class GroupInfoPage extends StatelessWidget {
               return ListView(
                 padding: const EdgeInsets.fromLTRB(22, 10, 22, 28),
                 children: [
-                  const Center(
-                    child: CircleAvatar(
-                      radius: 46,
-                      backgroundColor: card2,
-                      child: Icon(CupertinoIcons.person_3_fill,
-                          color: purple, size: 42),
+                  Center(
+                    child: GestureDetector(
+                      onTap: iAmAdmin ? () => _changePhoto(context) : null,
+                      child: Stack(children: [
+                        GroupAvatar(
+                          name: (g['name'] ?? 'Group').toString(),
+                          photoUrl: (g['photoUrl'] ?? '').toString(),
+                          size: 92,
+                        ),
+                        if (iAmAdmin)
+                          Positioned(
+                            right: 0,
+                            bottom: 0,
+                            child: Container(
+                              width: 30,
+                              height: 30,
+                              decoration: BoxDecoration(
+                                  color: purple,
+                                  shape: BoxShape.circle,
+                                  border:
+                                      Border.all(color: bg, width: 2.5)),
+                              child: const Icon(CupertinoIcons.camera_fill,
+                                  color: Colors.white, size: 15),
+                            ),
+                          ),
+                      ]),
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -2717,6 +2698,21 @@ class GroupInfoPage extends StatelessWidget {
                     GradientButton(
                         label: 'Add member',
                         onTap: () => _addMember(context, members)),
+                    const SizedBox(height: 10),
+                    GestureDetector(
+                      onTap: () => _changePhoto(context),
+                      child: Container(
+                        height: 52,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                            color: card,
+                            borderRadius: BorderRadius.circular(18)),
+                        child: const Text('Change group photo',
+                            style: TextStyle(
+                                color: textMain,
+                                fontWeight: FontWeight.w700)),
+                      ),
+                    ),
                     const SizedBox(height: 10),
                     GestureDetector(
                       onTap: () =>
