@@ -5,6 +5,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -74,6 +76,8 @@ class AppUser {
   final bool banned;
   final bool online;
   final Timestamp? lastSeen;
+  final String songTitle;
+  final String songUrl;
 
   const AppUser({
     required this.uid,
@@ -86,6 +90,8 @@ class AppUser {
     this.banned = false,
     this.online = false,
     this.lastSeen,
+    this.songTitle = '',
+    this.songUrl = '',
   });
 
   factory AppUser.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -101,6 +107,8 @@ class AppUser {
       banned: d['banned'] == true,
       online: d['online'] == true,
       lastSeen: d['lastSeen'] as Timestamp?,
+      songTitle: (d['songTitle'] ?? '').toString(),
+      songUrl: (d['songUrl'] ?? '').toString(),
     );
   }
 
@@ -113,9 +121,89 @@ Stream<AppUser?> userStream(String uid) => db
     .snapshots()
     .map((d) => d.exists ? AppUser.fromDoc(d) : null);
 
+
 String convIdFor(String a, String b) {
   final ids = [a, b]..sort();
   return ids.join('_');
+}
+
+// ---------------------------------------------------------------------------
+// Social graph helpers (friends / follows / close friends / streak)
+// Collections use deterministic ids so Firestore rules can verify them:
+//   friendRequests/{fromUid}_{toUid}   friendships/{sortedPair}
+//   follows/{followerUid}_{followingUid}
+//   closeFriends/{ownerUid}_{friendUid}
+// ---------------------------------------------------------------------------
+
+String dateKey(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-'
+    '${d.month.toString().padLeft(2, '0')}-'
+    '${d.day.toString().padLeft(2, '0')}';
+
+/// Streak only counts if the last completed day is today or yesterday.
+int effectiveStreak(Map<String, dynamic> d) {
+  final last = (d['streakDate'] ?? '').toString();
+  final now = DateTime.now();
+  if (last == dateKey(now) ||
+      last == dateKey(now.subtract(const Duration(days: 1)))) {
+    return (d['streakCount'] as num?)?.toInt() ?? 0;
+  }
+  return 0;
+}
+
+Future<void> sendFriendRequest(String me, String other) =>
+    db.collection('friendRequests').doc('${me}_$other').set({
+      'fromUid': me,
+      'toUid': other,
+      'status': 'pending',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+
+Future<void> cancelFriendRequest(String me, String other) =>
+    db.collection('friendRequests').doc('${me}_$other').delete();
+
+Future<void> declineFriendRequest(String me, String from) =>
+    db.collection('friendRequests').doc('${from}_$me').delete();
+
+Future<void> acceptFriendRequest(String me, String from) async {
+  final batch = db.batch();
+  batch.set(db.collection('friendships').doc(convIdFor(me, from)), {
+    'users': [me, from],
+    'createdAt': FieldValue.serverTimestamp(),
+  });
+  batch.delete(db.collection('friendRequests').doc('${from}_$me'));
+  await batch.commit();
+}
+
+Future<void> unfriend(String me, String other) async {
+  final batch = db.batch();
+  batch.delete(db.collection('friendships').doc(convIdFor(me, other)));
+  batch.delete(db.collection('closeFriends').doc('${me}_$other'));
+  await batch.commit();
+}
+
+Future<void> followUser(String me, String other) =>
+    db.collection('follows').doc('${me}_$other').set({
+      'followerUid': me,
+      'followingUid': other,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+
+Future<void> unfollowUser(String me, String other) =>
+    db.collection('follows').doc('${me}_$other').delete();
+
+Future<void> setCloseFriend(String me, String other, bool close) async {
+  final ref = db.collection('closeFriends').doc('${me}_$other');
+  if (close) {
+    await ref.set({
+      'ownerUid': me,
+      'friendUid': other,
+      'pairId': convIdFor(me, other),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+  } else {
+    await ref.delete();
+  }
 }
 
 String timeLabel(Timestamp? ts) {
@@ -533,6 +621,8 @@ class _LoginPageState extends State<LoginPage> {
           'email': email,
           'bio': '',
           'photoUrl': '',
+          'songTitle': '',
+          'songUrl': '',
           'badge': isDev ? 'developer' : 'none',
           'role': isDev ? 'admin' : 'user',
           'banned': false,
@@ -656,12 +746,14 @@ class _HomePageState extends State<HomePage> {
     final pages = [
       ChatListPage(me: me),
       SearchPage(me: me),
+      FriendsPage(me: me),
       ProfilePage(me: me),
       if (me.isAdmin) AdminPage(me: me),
     ];
     final items = <(IconData, String)>[
       (CupertinoIcons.chat_bubble_2_fill, 'Chats'),
       (CupertinoIcons.search, 'Search'),
+      (CupertinoIcons.person_2_fill, 'Friends'),
       (CupertinoIcons.person_fill, 'Profile'),
       if (me.isAdmin) (CupertinoIcons.shield_fill, 'Admin'),
     ];
@@ -854,7 +946,8 @@ class _ChatListPageState extends State<ChatListPage> {
                           subtitle: Text(
                             typing
                                 ? 'typing...'
-                                : (d['lastMessage'] ?? '').toString(),
+                                : '${effectiveStreak(d) > 0 ? '🔥 ${effectiveStreak(d)} • ' : ''}'
+                                    '${(d['lastMessage'] ?? '').toString()}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -974,12 +1067,20 @@ class _SearchPageState extends State<SearchPage> {
                       title: NameWithBadge(user: u),
                       subtitle: Text('@${u.username} • ${lastSeenLabel(u)}',
                           style: const TextStyle(color: textDim)),
-                      trailing: const Icon(CupertinoIcons.chat_bubble_2,
-                          color: purple),
+                      trailing: IconButton(
+                        icon: const Icon(CupertinoIcons.chat_bubble_2,
+                            color: purple),
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => ChatPage(me: me, other: u)),
+                        ),
+                      ),
                       onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
-                            builder: (_) => ChatPage(me: me, other: u)),
+                            builder: (_) =>
+                                UserProfilePage(me: me, other: u)),
                       ),
                     );
                   },
@@ -1036,6 +1137,10 @@ class _ChatPageState extends State<ChatPage> {
         'lastTime': FieldValue.serverTimestamp(),
         'unread': {widget.me.uid: 0, widget.other.uid: 0},
         'typing': {widget.me.uid: false, widget.other.uid: false},
+        'streakCount': 0,
+        'streakDate': '',
+        'streakPendingDate': '',
+        'streakPendingUsers': <String>[],
       });
     } else {
       await convRef.update({'unread.${widget.me.uid}': 0});
@@ -1074,6 +1179,44 @@ class _ChatPageState extends State<ChatPage> {
       'unread.${widget.other.uid}': FieldValue.increment(1),
       'unread.${widget.me.uid}': 0,
     }, SetOptions(merge: true));
+    await _updateStreak();
+  }
+
+  /// Daily streak: a day counts only when BOTH users messaged that day.
+  Future<void> _updateStreak() async {
+    final today = dateKey(DateTime.now());
+    final yesterday =
+        dateKey(DateTime.now().subtract(const Duration(days: 1)));
+    try {
+      await db.runTransaction((tx) async {
+        final snap = await tx.get(convRef);
+        final d = snap.data() ?? <String, dynamic>{};
+        if ((d['streakDate'] ?? '') == today) return; // already counted
+        final pendingDate = (d['streakPendingDate'] ?? '').toString();
+        final pending = pendingDate == today
+            ? List<String>.from(d['streakPendingUsers'] ?? const [])
+            : <String>[];
+        if (!pending.contains(widget.me.uid)) pending.add(widget.me.uid);
+        final both = pending.contains(widget.me.uid) &&
+            pending.contains(widget.other.uid);
+        if (both) {
+          final prev = (d['streakDate'] ?? '') == yesterday
+              ? ((d['streakCount'] as num?)?.toInt() ?? 0)
+              : 0;
+          tx.update(convRef, {
+            'streakCount': prev + 1,
+            'streakDate': today,
+            'streakPendingDate': '',
+            'streakPendingUsers': <String>[],
+          });
+        } else {
+          tx.update(convRef, {
+            'streakPendingDate': today,
+            'streakPendingUsers': pending,
+          });
+        }
+      });
+    } catch (_) {}
   }
 
   Future<void> _imageTap() async {
@@ -1164,8 +1307,13 @@ class _ChatPageState extends State<ChatPage> {
                                           ?[other.uid] ??
                                       false) ==
                                   true;
+                          final streak = effectiveStreak(
+                              s2.data?.data() ?? <String, dynamic>{});
                           return Text(
-                            typing ? 'typing...' : lastSeenLabel(other),
+                            typing
+                                ? 'typing...'
+                                : '${lastSeenLabel(other)}'
+                                    '${streak > 0 ? ' • 🔥 $streak' : ''}',
                             style: TextStyle(
                                 fontSize: 12,
                                 color: typing
@@ -1356,6 +1504,8 @@ class ProfilePage extends StatelessWidget {
     final nameC = TextEditingController(text: me.name);
     final bioC = TextEditingController(text: me.bio);
     final photoC = TextEditingController(text: me.photoUrl);
+    final songTitleC = TextEditingController(text: me.songTitle);
+    final songUrlC = TextEditingController(text: me.songUrl);
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -1390,6 +1540,18 @@ class ProfilePage extends StatelessWidget {
                 style: const TextStyle(color: textMain),
                 decoration:
                     inputDeco('Photo URL (optional)', CupertinoIcons.photo)),
+            const SizedBox(height: 12),
+            TextField(
+                controller: songTitleC,
+                style: const TextStyle(color: textMain),
+                decoration: inputDeco(
+                    'Profile song (nam)', CupertinoIcons.music_note_2)),
+            const SizedBox(height: 12),
+            TextField(
+                controller: songUrlC,
+                style: const TextStyle(color: textMain),
+                decoration: inputDeco(
+                    'Song link (YouTube/Spotify)', CupertinoIcons.link)),
             const SizedBox(height: 20),
             GradientButton(
                 label: 'Save', onTap: () => Navigator.pop(ctx, true)),
@@ -1402,6 +1564,8 @@ class ProfilePage extends StatelessWidget {
         'name': nameC.text.trim(),
         'bio': bioC.text.trim(),
         'photoUrl': photoC.text.trim(),
+        'songTitle': songTitleC.text.trim(),
+        'songUrl': songUrlC.text.trim(),
       });
       if (context.mounted) showToast(context, 'Profile update hoyeche');
     }
@@ -1434,52 +1598,11 @@ class ProfilePage extends StatelessWidget {
                     style: const TextStyle(color: textMain, height: 1.45))),
           ],
           const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-                color: card, borderRadius: BorderRadius.circular(22)),
-            child: Row(
-              children: [
-                Container(
-                  width: 46,
-                  height: 46,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                        colors: [purple, Color(0xFFEC4899)]),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(CupertinoIcons.bolt_fill,
-                      color: Colors.white),
-                ),
-                const SizedBox(width: 14),
-                const Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text('Level 1',
-                          style: TextStyle(
-                              color: textMain,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 16)),
-                      SizedBox(height: 6),
-                      ClipRRect(
-                        borderRadius: BorderRadius.all(Radius.circular(8)),
-                        child: LinearProgressIndicator(
-                          value: 0.12,
-                          minHeight: 7,
-                          backgroundColor: card2,
-                          color: purple,
-                        ),
-                      ),
-                      SizedBox(height: 5),
-                      Text('120 / 1000 EXP • chat kore level baraw',
-                          style: TextStyle(color: textDim, fontSize: 12)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+          CountsRow(uid: me.uid),
+          if (me.songTitle.isNotEmpty || me.songUrl.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            SongCard(user: me),
+          ],
           const SizedBox(height: 16),
           GradientButton(
               label: 'Edit profile', onTap: () => _edit(context)),
@@ -1511,9 +1634,598 @@ class ProfilePage extends StatelessWidget {
           ),
           const SizedBox(height: 22),
           const Center(
-              child: Text('Lumi Chat v1.0.0',
+              child: Text('Lumi Chat v1.1.0',
                   style: TextStyle(color: textDim, fontSize: 12))),
         ],
+      ),
+    );
+  }
+}
+
+
+// ---------------------------------------------------------------------------
+// Social: counts, profile song, relationship buttons, friends, user profile
+// ---------------------------------------------------------------------------
+
+class CountsRow extends StatelessWidget {
+  final String uid;
+  const CountsRow({super.key, required this.uid});
+
+  Widget _count(String label, Stream<QuerySnapshot<Map<String, dynamic>>> st) {
+    return Expanded(
+      child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: st,
+        builder: (context, snap) => Column(
+          children: [
+            Text('${snap.data?.docs.length ?? 0}',
+                style: const TextStyle(
+                    color: textMain,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800)),
+            const SizedBox(height: 2),
+            Text(label,
+                style: const TextStyle(color: textDim, fontSize: 12.5)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      decoration:
+          BoxDecoration(color: card, borderRadius: BorderRadius.circular(22)),
+      child: Row(
+        children: [
+          _count(
+              'Friends',
+              db
+                  .collection('friendships')
+                  .where('users', arrayContains: uid)
+                  .snapshots()),
+          _count(
+              'Followers',
+              db
+                  .collection('follows')
+                  .where('followingUid', isEqualTo: uid)
+                  .snapshots()),
+          _count(
+              'Following',
+              db
+                  .collection('follows')
+                  .where('followerUid', isEqualTo: uid)
+                  .snapshots()),
+        ],
+      ),
+    );
+  }
+}
+
+class SongCard extends StatelessWidget {
+  final AppUser user;
+  const SongCard({super.key, required this.user});
+
+  Future<void> _open(BuildContext context) async {
+    final url = user.songUrl.trim();
+    if (url.isEmpty) return;
+    final uri = Uri.tryParse(url);
+    var opened = false;
+    if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+      opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+    if (!opened) {
+      await Clipboard.setData(ClipboardData(text: url));
+      if (context.mounted) showToast(context, 'Song link copy hoyeche');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => _open(context),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration:
+            BoxDecoration(color: card, borderRadius: BorderRadius.circular(22)),
+        child: Row(
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                gradient:
+                    const LinearGradient(colors: [purple, Color(0xFFEC4899)]),
+                borderRadius: BorderRadius.circular(15),
+              ),
+              child: const Icon(CupertinoIcons.play_fill, color: Colors.white),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Profile song',
+                      style: TextStyle(color: textDim, fontSize: 12)),
+                  const SizedBox(height: 2),
+                  Text(
+                      user.songTitle.isNotEmpty
+                          ? user.songTitle
+                          : 'Song link',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: textMain,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 15.5)),
+                ],
+              ),
+            ),
+            const Icon(CupertinoIcons.music_note_2, color: purple),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ActionButton extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool filled;
+  final VoidCallback onTap;
+  const _ActionButton(
+      {required this.label,
+      required this.icon,
+      required this.onTap,
+      this.filled = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          height: 46,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            gradient: filled
+                ? const LinearGradient(colors: [purple, purple2])
+                : null,
+            color: filled ? null : card2,
+            borderRadius: BorderRadius.circular(15),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 17, color: Colors.white),
+              const SizedBox(width: 7),
+              Flexible(
+                child: Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Add friend / accept / cancel / unfriend + follow + close-friend toggle.
+class RelationshipButtons extends StatelessWidget {
+  final AppUser me;
+  final AppUser other;
+  const RelationshipButtons({super.key, required this.me, required this.other});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: db
+          .collection('friendships')
+          .doc(convIdFor(me.uid, other.uid))
+          .snapshots(),
+      builder: (context, fs) {
+        final isFriend = fs.data?.exists ?? false;
+        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+          stream: db
+              .collection('friendRequests')
+              .doc('${me.uid}_${other.uid}')
+              .snapshots(),
+          builder: (context, out) {
+            final sent = out.data?.exists ?? false;
+            return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: db
+                  .collection('friendRequests')
+                  .doc('${other.uid}_${me.uid}')
+                  .snapshots(),
+              builder: (context, inc) {
+                final incoming = inc.data?.exists ?? false;
+                return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                  stream: db
+                      .collection('follows')
+                      .doc('${me.uid}_${other.uid}')
+                      .snapshots(),
+                  builder: (context, fol) {
+                    final following = fol.data?.exists ?? false;
+                    return StreamBuilder<
+                        DocumentSnapshot<Map<String, dynamic>>>(
+                      stream: db
+                          .collection('closeFriends')
+                          .doc('${me.uid}_${other.uid}')
+                          .snapshots(),
+                      builder: (context, cf) {
+                        final isClose = cf.data?.exists ?? false;
+                        return Column(
+                          children: [
+                            Row(
+                              children: [
+                                if (isFriend)
+                                  _ActionButton(
+                                    label: 'Friends',
+                                    icon: CupertinoIcons
+                                        .checkmark_circle_fill,
+                                    onTap: () async {
+                                      final ok = await confirmDialog(
+                                          context,
+                                          'Unfriend?',
+                                          '${other.name}-ke friend list theke soraba?',
+                                          action: 'Unfriend',
+                                          destructive: true);
+                                      if (ok) {
+                                        await unfriend(me.uid, other.uid);
+                                      }
+                                    },
+                                  )
+                                else if (incoming)
+                                  _ActionButton(
+                                    label: 'Accept request',
+                                    icon: CupertinoIcons.checkmark_circle_fill,
+                                    filled: true,
+                                    onTap: () async {
+                                      await acceptFriendRequest(
+                                          me.uid, other.uid);
+                                      if (context.mounted) {
+                                        showToast(context,
+                                            'Ekhon tomra friend 🎉');
+                                      }
+                                    },
+                                  )
+                                else if (sent)
+                                  _ActionButton(
+                                    label: 'Request sent',
+                                    icon: CupertinoIcons.clock_fill,
+                                    onTap: () =>
+                                        cancelFriendRequest(me.uid, other.uid),
+                                  )
+                                else
+                                  _ActionButton(
+                                    label: 'Add friend',
+                                    icon: CupertinoIcons.person_badge_plus,
+                                    filled: true,
+                                    onTap: () async {
+                                      await sendFriendRequest(
+                                          me.uid, other.uid);
+                                      if (context.mounted) {
+                                        showToast(
+                                            context, 'Friend request pathano hoyeche');
+                                      }
+                                    },
+                                  ),
+                                const SizedBox(width: 10),
+                                _ActionButton(
+                                  label: following ? 'Following' : 'Follow',
+                                  icon: following
+                                      ? CupertinoIcons.checkmark
+                                      : CupertinoIcons.plus,
+                                  onTap: () => following
+                                      ? unfollowUser(me.uid, other.uid)
+                                      : followUser(me.uid, other.uid),
+                                ),
+                              ],
+                            ),
+                            if (incoming && !isFriend) ...[
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  _ActionButton(
+                                    label: 'Decline request',
+                                    icon: CupertinoIcons.xmark,
+                                    onTap: () => declineFriendRequest(
+                                        me.uid, other.uid),
+                                  ),
+                                ],
+                              ),
+                            ],
+                            if (isFriend) ...[
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  _ActionButton(
+                                    label: isClose
+                                        ? 'Close friend 💚'
+                                        : 'Close friend banaw',
+                                    icon: isClose
+                                        ? CupertinoIcons.heart_fill
+                                        : CupertinoIcons.heart,
+                                    filled: isClose,
+                                    onTap: () async {
+                                      await setCloseFriend(
+                                          me.uid, other.uid, !isClose);
+                                      if (context.mounted) {
+                                        showToast(
+                                            context,
+                                            isClose
+                                                ? 'Close friend theke sorano hoyeche'
+                                                : 'Close friend add hoyeche 💚');
+                                      }
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        );
+                      },
+                    );
+                  },
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class UserProfilePage extends StatelessWidget {
+  final AppUser me;
+  final AppUser other;
+  const UserProfilePage({super.key, required this.me, required this.other});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: bg,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(CupertinoIcons.back, color: textMain),
+          onPressed: () => Navigator.pop(context),
+        ),
+      ),
+      body: StreamBuilder<AppUser?>(
+        stream: userStream(other.uid),
+        builder: (context, snap) {
+          final u = snap.data ?? other;
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(22, 6, 22, 28),
+            children: [
+              Center(child: Avatar(user: u, size: 104)),
+              const SizedBox(height: 16),
+              Center(child: NameWithBadge(user: u, fontSize: 23)),
+              const SizedBox(height: 5),
+              Center(
+                  child: Text('@${u.username} • ${lastSeenLabel(u)}',
+                      style: const TextStyle(color: textDim, fontSize: 14))),
+              if (u.bio.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Center(
+                    child: Text(u.bio,
+                        textAlign: TextAlign.center,
+                        style:
+                            const TextStyle(color: textMain, height: 1.45))),
+              ],
+              const SizedBox(height: 22),
+              CountsRow(uid: u.uid),
+              if (u.songTitle.isNotEmpty || u.songUrl.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                SongCard(user: u),
+              ],
+              const SizedBox(height: 18),
+              RelationshipButtons(me: me, other: u),
+              const SizedBox(height: 12),
+              GradientButton(
+                label: 'Message dao',
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => ChatPage(me: me, other: u)),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class FriendsPage extends StatelessWidget {
+  final AppUser me;
+  const FriendsPage({super.key, required this.me});
+
+  Widget _section(String title) => Padding(
+        padding: const EdgeInsets.fromLTRB(22, 20, 22, 8),
+        child: Text(title,
+            style: const TextStyle(
+                color: textMain, fontSize: 18, fontWeight: FontWeight.w800)),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: db.collection('users').snapshots(),
+        builder: (context, usersSnap) {
+          final byId = <String, AppUser>{
+            for (final d in usersSnap.data?.docs ?? [])
+              d.id: AppUser.fromDoc(d)
+          };
+          Widget tile(String uid, List<Widget> actions) {
+            final u = byId[uid];
+            if (u == null) return const SizedBox.shrink();
+            return ListTile(
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 22, vertical: 5),
+              leading: Avatar(user: u, size: 50),
+              title: NameWithBadge(user: u, fontSize: 16),
+              subtitle: Text('@${u.username}',
+                  style: const TextStyle(color: textDim)),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: actions),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => UserProfilePage(me: me, other: u)),
+              ),
+            );
+          }
+
+          IconButton act(IconData icon, Color color, VoidCallback fn) =>
+              IconButton(
+                  icon: Icon(icon, color: color), onPressed: fn);
+
+          return ListView(
+            children: [
+              const PageHeader(title: 'Friends'),
+              // Incoming requests
+              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: db
+                    .collection('friendRequests')
+                    .where('toUid', isEqualTo: me.uid)
+                    .snapshots(),
+                builder: (context, snap) {
+                  final docs = snap.data?.docs ?? [];
+                  if (docs.isEmpty) return const SizedBox.shrink();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _section('Friend requests (${docs.length})'),
+                      for (final d in docs)
+                        tile(d.data()['fromUid'].toString(), [
+                          act(CupertinoIcons.checkmark_circle_fill,
+                              const Color(0xFF34D399), () async {
+                            await acceptFriendRequest(
+                                me.uid, d.data()['fromUid'].toString());
+                            if (context.mounted) {
+                              showToast(context, 'Ekhon tomra friend 🎉');
+                            }
+                          }),
+                          act(CupertinoIcons.xmark_circle_fill,
+                              const Color(0xFFFF6B6B),
+                              () => declineFriendRequest(
+                                  me.uid, d.data()['fromUid'].toString())),
+                        ]),
+                    ],
+                  );
+                },
+              ),
+              // Outgoing requests
+              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: db
+                    .collection('friendRequests')
+                    .where('fromUid', isEqualTo: me.uid)
+                    .snapshots(),
+                builder: (context, snap) {
+                  final docs = snap.data?.docs ?? [];
+                  if (docs.isEmpty) return const SizedBox.shrink();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _section('Pathano request'),
+                      for (final d in docs)
+                        tile(d.data()['toUid'].toString(), [
+                          act(CupertinoIcons.xmark_circle, textDim,
+                              () => cancelFriendRequest(
+                                  me.uid, d.data()['toUid'].toString())),
+                        ]),
+                    ],
+                  );
+                },
+              ),
+              // Friends + close friends
+              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: db
+                    .collection('friendships')
+                    .where('users', arrayContains: me.uid)
+                    .snapshots(),
+                builder: (context, fsnap) {
+                  final friendIds = <String>[
+                    for (final d in fsnap.data?.docs ?? [])
+                      ...(List<String>.from(d.data()['users'] ?? const [])
+                          .where((x) => x != me.uid)),
+                  ];
+                  return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: db
+                        .collection('closeFriends')
+                        .where('ownerUid', isEqualTo: me.uid)
+                        .snapshots(),
+                    builder: (context, csnap) {
+                      final closeIds = <String>{
+                        for (final d in csnap.data?.docs ?? [])
+                          d.data()['friendUid'].toString()
+                      }.intersection(friendIds.toSet());
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (closeIds.isNotEmpty) ...[
+                            _section('Close friends 💚'),
+                            for (final id in closeIds)
+                              tile(id, [
+                                act(CupertinoIcons.heart_fill,
+                                    const Color(0xFF34D399),
+                                    () => setCloseFriend(me.uid, id, false)),
+                              ]),
+                          ],
+                          _section('Sob friend (${friendIds.length})'),
+                          if (friendIds.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.fromLTRB(22, 6, 22, 24),
+                              child: Text(
+                                  'Ekhono friend nai. Search theke friend request pathaw.',
+                                  style: TextStyle(
+                                      color: textDim, height: 1.5)),
+                            ),
+                          for (final id in friendIds)
+                            tile(id, [
+                              act(
+                                  closeIds.contains(id)
+                                      ? CupertinoIcons.heart_fill
+                                      : CupertinoIcons.heart,
+                                  closeIds.contains(id)
+                                      ? const Color(0xFF34D399)
+                                      : textDim,
+                                  () => setCloseFriend(
+                                      me.uid, id, !closeIds.contains(id))),
+                              act(CupertinoIcons.chat_bubble_2, purple, () {
+                                final u = byId[id];
+                                if (u != null) {
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                        builder: (_) =>
+                                            ChatPage(me: me, other: u)),
+                                  );
+                                }
+                              }),
+                            ]),
+                        ],
+                      );
+                    },
+                  );
+                },
+              ),
+              const SizedBox(height: 24),
+            ],
+          );
+        },
       ),
     );
   }
