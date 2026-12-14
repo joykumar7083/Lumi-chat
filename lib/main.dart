@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -8,6 +10,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -23,6 +27,11 @@ part 'features.dart';
 part 'chat.dart';
 part 'social.dart';
 part 'posts.dart';
+part 'notif.dart';
+part 'premium.dart';
+part 'extra.dart';
+part 'profile.dart';
+part 'group.dart';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -32,8 +41,8 @@ part 'posts.dart';
 /// Developer badge. Change before sharing the app widely.
 const String adminEmail = 'admin@lumichat.app';
 const String adminUsername = 'yuta';
-const int appVersionCode = 6;
-const String appVersionName = '1.5.0';
+const int appVersionCode = 8;
+const String appVersionName = '1.7.0';
 
 /// Cloudflare Worker that receives raw image bytes and stores them in the
 /// R2 bucket `lumi-chat-media` (secret key stays server-side, never in app).
@@ -59,54 +68,6 @@ final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 final FlutterLocalNotificationsPlugin localNotifs =
     FlutterLocalNotificationsPlugin();
 
-@pragma('vm:entry-point')
-Future<void> _bgHandler(RemoteMessage message) async {
-  await Firebase.initializeApp();
-}
-
-Future<void> setupNotifications() async {
-  FirebaseMessaging.onBackgroundMessage(_bgHandler);
-  const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-  await localNotifs.initialize(
-    const InitializationSettings(android: androidInit),
-    onDidReceiveNotificationResponse: (response) {
-      final payload = response.payload;
-      if (payload == null || payload.isEmpty) return;
-      try {
-        handleNotificationData(
-            Map<String, dynamic>.from(jsonDecode(payload) as Map));
-      } catch (_) {}
-    },
-  );
-  FirebaseMessaging.onMessageOpenedApp.listen(
-      (m) => handleNotificationData(m.data));
-  FirebaseMessaging.instance.getInitialMessage().then((m) {
-    if (m != null) {
-      Future.delayed(const Duration(seconds: 1),
-          () => handleNotificationData(m.data));
-    }
-  });
-  await FirebaseMessaging.instance.requestPermission();
-  FirebaseMessaging.onMessage.listen((m) {
-    final n = m.notification;
-    if (n == null) return;
-    localNotifs.show(
-      m.hashCode,
-      n.title ?? 'Lumi Chat',
-      n.body ?? '',
-      NotificationDetails(
-        android: AndroidNotificationDetails(
-          'lumi_chat_messages',
-          'Messages',
-          importance: Importance.high,
-          priority: Priority.high,
-        ),
-      ),
-      payload: jsonEncode(m.data),
-    );
-  });
-}
-
 Future<void> saveFcmToken(String uid) async {
   try {
     final token = await FirebaseMessaging.instance.getToken();
@@ -120,17 +81,36 @@ Future<void> saveFcmToken(String uid) async {
 }
 
 Future<void> pushNotify(String toUid, String title, String body,
-    {Map<String, String> data = const {}}) async {
+    {Map<String, String> data = const {},
+    String avatarUrl = '',
+    String senderUid = '',
+    String senderName = '',
+    String convId = '',
+    String messageId = ''}) async {
   try {
     final doc = await db.collection('users').doc(toUid).get();
     final token = (doc.data()?['fcmToken'] ?? '').toString();
     if (token.isEmpty) return;
+    final fullData = <String, String>{
+      ...data,
+      'title': title,
+      'body': body,
+      if (avatarUrl.isNotEmpty) 'avatarUrl': avatarUrl,
+      if (senderUid.isNotEmpty) 'senderUid': senderUid,
+      if (senderName.isNotEmpty) 'senderName': senderName,
+      if (convId.isNotEmpty) 'convId': convId,
+      if (messageId.isNotEmpty) 'messageId': messageId,
+    };
     await http
         .post(
           Uri.parse('$r2UploadEndpoint/notify'),
           headers: {'content-type': 'application/json'},
-          body: jsonEncode(
-              {'token': token, 'title': title, 'body': body, 'data': data}),
+          body: jsonEncode({
+            'token': token,
+            'title': title,
+            'body': body,
+            'data': fullData
+          }),
         )
         .timeout(const Duration(seconds: 10));
   } catch (_) {}
@@ -184,6 +164,7 @@ class AppUser {
   final String songTitle;
   final String songUrl;
   final String banReason;
+  final bool isPrivate;
 
   const AppUser({
     required this.uid,
@@ -199,6 +180,7 @@ class AppUser {
     this.songTitle = '',
     this.songUrl = '',
     this.banReason = '',
+    this.isPrivate = false,
   });
 
   factory AppUser.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -217,6 +199,7 @@ class AppUser {
       songTitle: (d['songTitle'] ?? '').toString(),
       songUrl: (d['songUrl'] ?? '').toString(),
       banReason: (d['banReason'] ?? '').toString(),
+      isPrivate: d['isPrivate'] == true,
     );
   }
 
@@ -282,8 +265,10 @@ Future<void> declineFriendRequest(String me, String from) =>
 
 Future<void> acceptFriendRequest(AppUser me, AppUser from) async {
   final batch = db.batch();
-  batch.set(db.collection('friendships').doc(convIdFor(me.uid, from.uid)), {
-    'users': [me.uid, from.uid],
+  // Rules require users[0]_users[1] == doc id, so the pair MUST be sorted.
+  final pair = [me.uid, from.uid]..sort();
+  batch.set(db.collection('friendships').doc(pair.join('_')), {
+    'users': pair,
     'createdAt': FieldValue.serverTimestamp(),
   });
   batch.delete(db.collection('friendRequests').doc('${from.uid}_${me.uid}'));
@@ -299,11 +284,33 @@ Future<void> acceptFriendRequest(AppUser me, AppUser from) async {
 Future<void> unfriend(String me, String other) async {
   final batch = db.batch();
   batch.delete(db.collection('friendships').doc(convIdFor(me, other)));
-  batch.delete(db.collection('closeFriends').doc('${me}_$other'));
+  // Deleting a doc that does not exist is permission-denied by rules
+  // (resource is null), which would fail the whole batch. Only delete
+  // the close-friend doc if it actually exists.
+  final cfRef = db.collection('closeFriends').doc('${me}_$other');
+  try {
+    final cf = await cfRef.get();
+    if (cf.exists) batch.delete(cfRef);
+  } catch (_) {}
   await batch.commit();
 }
 
 Future<void> followUser(AppUser me, AppUser other) async {
+  if (other.isPrivate) {
+    await db.collection('followRequests').doc('${me.uid}_${other.uid}').set({
+      'fromUid': me.uid,
+      'toUid': other.uid,
+      'status': 'pending',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    await createNotification(
+      from: me,
+      toUid: other.uid,
+      type: 'follow_request',
+      text: '${me.name} requested to follow you',
+    );
+    return;
+  }
   await db.collection('follows').doc('${me.uid}_${other.uid}').set({
     'followerUid': me.uid,
     'followingUid': other.uid,
@@ -432,7 +439,8 @@ Future<String?> cropImage(
 /// the user cancelled the picker or the crop. Throws with a user-friendly
 /// message on upload failure.
 Future<String?> pickAndUploadImage(
-    {ImageCropKind kind = ImageCropKind.chat}) async {
+    {ImageCropKind kind = ImageCropKind.chat,
+    void Function(double progress)? onProgress}) async {
   final picked = await ImagePicker().pickImage(
     source: ImageSource.gallery,
     imageQuality: 92,
@@ -492,8 +500,9 @@ Future<String?> pickAndUploadImage(
   };
   if (croppedPath == null) return null;
   final bytes = await File(croppedPath).readAsBytes();
-  return uploadBytes(bytes, 'image/jpeg');
+  return uploadBytes(bytes, 'image/jpeg', onProgress: onProgress);
 }
+
 
 class ImageViewerPage extends StatelessWidget {
   final String url;
@@ -530,6 +539,7 @@ class ImageViewerPage extends StatelessWidget {
 }
 
 void showToast(BuildContext context, String msg, {bool error = false}) {
+  if (error) msg = friendlyError(msg);
   ScaffoldMessenger.of(context).hideCurrentSnackBar();
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
@@ -1234,6 +1244,15 @@ class LoginPage extends StatefulWidget {
 }
 
 class _LoginPageState extends State<LoginPage> {
+  @override
+  void initState() {
+    super.initState();
+    if (pendingLoginEmail != null) {
+      emailC.text = pendingLoginEmail!;
+      pendingLoginEmail = null;
+    }
+  }
+
   bool signup = false;
   bool busy = false;
   final nameC = TextEditingController();
@@ -1292,6 +1311,7 @@ class _LoginPageState extends State<LoginPage> {
             throw 'This username is already taken';
           }
         }
+        rememberAccountEmail(email);
         final isDev = email.toLowerCase() == adminEmail ||
             username == adminUsername;
         if (!existing.exists) {
@@ -1313,6 +1333,7 @@ class _LoginPageState extends State<LoginPage> {
         }
       } else {
         await auth.signInWithEmailAndPassword(email: email, password: pass);
+        rememberAccountEmail(email);
       }
     } on FirebaseAuthException catch (e) {
       if (mounted) {
@@ -1325,84 +1346,201 @@ class _LoginPageState extends State<LoginPage> {
     }
   }
 
+  bool _showPass = false;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(28, 48, 28, 28),
-          children: [
-            Container(
-              width: 84,
-              height: 84,
-              decoration: BoxDecoration(
-                gradient:
-                    const LinearGradient(colors: [purple, Color(0xFFEC4899)]),
-                borderRadius: BorderRadius.circular(26),
-                boxShadow: [
-                  BoxShadow(
-                      color: purple.withValues(alpha: 0.45),
-                      blurRadius: 28,
-                      offset: const Offset(0, 12)),
-                ],
-              ),
-              child: const Icon(CupertinoIcons.chat_bubble_2_fill,
-                  color: Colors.white, size: 42),
+      body: Stack(children: [
+        // Premium gradient backdrop with soft glows.
+        Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF1B1040), bg, Color(0xFF2A0A2E)],
             ),
-            const SizedBox(height: 24),
-            const Text('Lumi Chat',
-                style: TextStyle(
-                    fontSize: 36,
-                    fontWeight: FontWeight.w800,
-                    color: textMain)),
-            const SizedBox(height: 6),
-            Text(signup ? 'Create your account' : 'Welcome back',
-                style: const TextStyle(color: textDim, fontSize: 15)),
-            const SizedBox(height: 36),
-            if (signup) ...[
-              TextField(
-                  controller: nameC,
-                  style: const TextStyle(color: textMain),
-                  decoration: inputDeco('Full name', CupertinoIcons.person)),
-              const SizedBox(height: 14),
-              TextField(
-                  controller: userC,
-                  style: const TextStyle(color: textMain),
-                  decoration: inputDeco('Username', CupertinoIcons.at)),
-              const SizedBox(height: 14),
-            ],
-            TextField(
-                controller: emailC,
-                keyboardType: TextInputType.emailAddress,
-                style: const TextStyle(color: textMain),
-                decoration: inputDeco('Email', CupertinoIcons.mail)),
-            const SizedBox(height: 14),
-            TextField(
-                controller: passC,
-                obscureText: true,
-                style: const TextStyle(color: textMain),
-                decoration: inputDeco('Password', CupertinoIcons.lock)),
-            const SizedBox(height: 24),
-            GradientButton(
-                label: signup ? 'Create account' : 'Log in',
-                loading: busy,
-                onTap: _submit),
-            const SizedBox(height: 18),
-            Center(
-              child: GestureDetector(
-                onTap: () => setState(() => signup = !signup),
-                child: Text(
-                  signup
-                      ? 'Already have an account? Log in'
-                      : 'New here? Sign up',
-                  style: const TextStyle(
-                      color: purple, fontWeight: FontWeight.w600),
+          ),
+        ),
+        Positioned(
+          top: -70,
+          right: -50,
+          child: Container(
+            width: 230,
+            height: 230,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(colors: [
+                purple.withValues(alpha: 0.5),
+                Colors.transparent,
+              ]),
+            ),
+          ),
+        ),
+        Positioned(
+          bottom: -90,
+          left: -60,
+          child: Container(
+            width: 260,
+            height: 260,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(colors: [
+                const Color(0xFFEC4899).withValues(alpha: 0.35),
+                Colors.transparent,
+              ]),
+            ),
+          ),
+        ),
+        SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(26, 44, 26, 28),
+            children: [
+              Center(
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(begin: 0.7, end: 1),
+                  duration: const Duration(milliseconds: 650),
+                  curve: Curves.elasticOut,
+                  builder: (_, v, child) =>
+                      Transform.scale(scale: v, child: child),
+                  child: Container(
+                    width: 92,
+                    height: 92,
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(colors: [
+                        purple,
+                        Color(0xFFEC4899),
+                        Color(0xFFF5C542),
+                      ], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                      borderRadius: BorderRadius.circular(30),
+                      boxShadow: [
+                        BoxShadow(
+                            color: purple.withValues(alpha: 0.55),
+                            blurRadius: 34,
+                            offset: const Offset(0, 14)),
+                      ],
+                    ),
+                    child: const Icon(CupertinoIcons.chat_bubble_2_fill,
+                        color: Colors.white, size: 46),
+                  ),
                 ),
               ),
-            ),
-          ],
+              const SizedBox(height: 22),
+              const Center(
+                child: Text('Lumi Chat',
+                    style: TextStyle(
+                        fontSize: 38,
+                        fontWeight: FontWeight.w900,
+                        color: textMain,
+                        letterSpacing: 0.4)),
+              ),
+              const SizedBox(height: 6),
+              Center(
+                child: Text(
+                    signup
+                        ? 'Create your account and start glowing ✨'
+                        : 'Welcome back — your people missed you',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: textDim, fontSize: 14.5)),
+              ),
+              const SizedBox(height: 30),
+              // Glass card
+              ClipRRect(
+                borderRadius: BorderRadius.circular(28),
+                child: BackdropFilter(
+                  filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                  child: Container(
+                    padding: const EdgeInsets.all(22),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.055),
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.12)),
+                    ),
+                    child: Column(children: [
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 280),
+                        child: signup
+                            ? Column(
+                                key: const ValueKey('signup'),
+                                children: [
+                                  TextField(
+                                      controller: nameC,
+                                      style:
+                                          const TextStyle(color: textMain),
+                                      decoration: inputDeco('Full name',
+                                          CupertinoIcons.person)),
+                                  const SizedBox(height: 14),
+                                  TextField(
+                                      controller: userC,
+                                      style:
+                                          const TextStyle(color: textMain),
+                                      decoration: inputDeco('Username',
+                                          CupertinoIcons.at)),
+                                  const SizedBox(height: 14),
+                                ],
+                              )
+                            : const SizedBox(
+                                key: ValueKey('login'), height: 0),
+                      ),
+                      TextField(
+                          controller: emailC,
+                          keyboardType: TextInputType.emailAddress,
+                          style: const TextStyle(color: textMain),
+                          decoration:
+                              inputDeco('Email', CupertinoIcons.mail)),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: passC,
+                        obscureText: !_showPass,
+                        style: const TextStyle(color: textMain),
+                        decoration: inputDeco(
+                                'Password', CupertinoIcons.lock)
+                            .copyWith(
+                          suffixIcon: IconButton(
+                            icon: Icon(
+                                _showPass
+                                    ? CupertinoIcons.eye_slash
+                                    : CupertinoIcons.eye,
+                                color: textDim,
+                                size: 20),
+                            onPressed: () =>
+                                setState(() => _showPass = !_showPass),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 22),
+                      GradientButton(
+                          label: signup ? 'Create account' : 'Log in',
+                          loading: busy,
+                          onTap: _submit),
+                    ]),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
+              Center(
+                child: GestureDetector(
+                  onTap: () => setState(() => signup = !signup),
+                  child: RichText(
+                    text: TextSpan(children: [
+                      TextSpan(
+                          text: signup
+                              ? 'Already have an account? '
+                              : 'New here? ',
+                          style: const TextStyle(color: textDim)),
+                      TextSpan(
+                          text: signup ? 'Log in' : 'Sign up',
+                          style: const TextStyle(
+                              color: purple, fontWeight: FontWeight.w800)),
+                    ]),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
+      ]),
     );
   }
 }
@@ -1482,6 +1620,15 @@ class _HomePageState extends State<HomePage> {
                                   builder: (context, cs) {
                                     var total = 0;
                                     for (final d in cs.data?.docs ?? []) {
+                                      final st = (d.data()['requestStatus'] ??
+                                              'accepted')
+                                          .toString();
+                                      if (st == 'declined' ||
+                                          (st == 'pending' &&
+                                              d.data()['requestedBy'] !=
+                                                  me.uid)) {
+                                        continue;
+                                      }
                                       total += (((d.data()['unread']
                                                   as Map?)?[me.uid] ??
                                               0) as num)
@@ -1584,11 +1731,16 @@ class PageHeader extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(title,
-                style: const TextStyle(
-                    fontSize: 34,
-                    fontWeight: FontWeight.w800,
-                    color: textMain)),
+            child: ShaderMask(
+              shaderCallback: (r) => const LinearGradient(
+                      colors: [textMain, Color(0xFFC4B5FD)])
+                  .createShader(r),
+              child: Text(title,
+                  style: const TextStyle(
+                      fontSize: 34,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white)),
+            ),
           ),
           if (trailing != null) trailing!,
         ],
@@ -1652,6 +1804,8 @@ class _ChatListPageState extends State<ChatListPage> {
             ]),
           ),
           StoryRow(me: me),
+          MessageRequestsEntry(me: me),
+          ChannelsSection(me: me),
           StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
             stream: db.collection('announcements').doc('latest').snapshots(),
             builder: (context, snap) {
@@ -1794,7 +1948,25 @@ class _ChatListPageState extends State<ChatListPage> {
                   return const Center(
                       child: CircularProgressIndicator(color: purple));
                 }
-                final docs = [...snap.data!.docs]..sort((a, b) {
+                final docs = snap.data!.docs.where((d) {
+                    final data = d.data();
+                    final status =
+                        (data['requestStatus'] ?? 'accepted').toString();
+                    if (status == 'declined') return false;
+                    if (status == 'pending' &&
+                        data['requestedBy'] != me.uid) {
+                      return false;
+                    }
+                    return true;
+                  }).toList()
+                  ..sort((a, b) {
+                    final pa = List<String>.from(
+                            a.data()['pinnedBy'] ?? const [])
+                        .contains(me.uid);
+                    final pb = List<String>.from(
+                            b.data()['pinnedBy'] ?? const [])
+                        .contains(me.uid);
+                    if (pa != pb) return pa ? -1 : 1;
                     final ta = a.data()['lastTime'] as Timestamp?;
                     final tb = b.data()['lastTime'] as Timestamp?;
                     return (tb?.millisecondsSinceEpoch ?? 0)
@@ -1826,6 +1998,15 @@ class _ChatListPageState extends State<ChatListPage> {
                     final theyTyping =
                         ((d['typing'] as Map?)?[otherUid]) == true;
                     final streak = effectiveStreak(d);
+                    final isPinned =
+                        List<String>.from(d['pinnedBy'] ?? const [])
+                            .contains(me.uid);
+                    final isMuted =
+                        List<String>.from(d['mutedBy'] ?? const [])
+                            .contains(me.uid);
+                    final isLocked =
+                        List<String>.from(d['lockedBy'] ?? const [])
+                            .contains(me.uid);
                     return StreamBuilder<AppUser?>(
                       stream: userStream(otherUid),
                       builder: (context, usnap) {
@@ -1855,11 +2036,29 @@ class _ChatListPageState extends State<ChatListPage> {
                               Text('🔥 $streak',
                                   style: const TextStyle(fontSize: 13)),
                             ],
+                            if (isPinned) ...[
+                              const SizedBox(width: 6),
+                              const Icon(CupertinoIcons.pin_fill,
+                                  color: purple, size: 14),
+                            ],
+                            if (isMuted) ...[
+                              const SizedBox(width: 5),
+                              const Icon(CupertinoIcons.bell_slash_fill,
+                                  color: textDim, size: 14),
+                            ],
+                            if (isLocked) ...[
+                              const SizedBox(width: 5),
+                              const Icon(CupertinoIcons.lock_fill,
+                                  color: Color(0xFFF5C542), size: 14),
+                            ],
                           ]),
                           subtitle: Text(
-                              theyTyping
-                                  ? 'Typing...'
-                                  : (d['lastMessage'] ?? '').toString(),
+                              isLocked &&
+                                      !unlockedChats.contains(docs[i].id)
+                                  ? '🔒 Locked chat'
+                                  : theyTyping
+                                      ? 'Typing...'
+                                      : (d['lastMessage'] ?? '').toString(),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -1891,12 +2090,109 @@ class _ChatListPageState extends State<ChatListPage> {
                                 ),
                             ],
                           ),
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                                builder: (_) =>
-                                    ChatPage(me: me, other: other)),
-                          ),
+                          onTap: () async {
+                            final ok = await ensureChatUnlocked(
+                                context, me, docs[i].id, isLocked);
+                            if (ok && context.mounted) {
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                    builder: (_) =>
+                                        ChatPage(me: me, other: other)),
+                              );
+                            }
+                          },
+                          onLongPress: () async {
+                            final action =
+                                await showModalBottomSheet<String>(
+                              context: context,
+                              backgroundColor: card,
+                              shape: const RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.vertical(
+                                      top: Radius.circular(28))),
+                              builder: (ctx) => SafeArea(
+                                child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      ListTile(
+                                        leading: Icon(
+                                            isPinned
+                                                ? CupertinoIcons.pin_slash
+                                                : CupertinoIcons.pin_fill,
+                                            color: purple),
+                                        title: Text(
+                                            isPinned
+                                                ? 'Unpin chat'
+                                                : 'Pin chat',
+                                            style: const TextStyle(
+                                                color: textMain)),
+                                        onTap: () =>
+                                            Navigator.pop(ctx, 'pin'),
+                                      ),
+                                      ListTile(
+                                        leading: Icon(
+                                            isMuted
+                                                ? CupertinoIcons.bell_fill
+                                                : CupertinoIcons
+                                                    .bell_slash_fill,
+                                            color: purple),
+                                        title: Text(
+                                            isMuted
+                                                ? 'Unmute notifications'
+                                                : 'Mute notifications',
+                                            style: const TextStyle(
+                                                color: textMain)),
+                                        onTap: () =>
+                                            Navigator.pop(ctx, 'mute'),
+                                      ),
+                                      ListTile(
+                                        leading: Icon(
+                                            isLocked
+                                                ? CupertinoIcons.lock_open_fill
+                                                : CupertinoIcons.lock_fill,
+                                            color: const Color(0xFFF5C542)),
+                                        title: Text(
+                                            isLocked
+                                                ? 'Unlock chat (remove lock)'
+                                                : 'Lock chat 🔒',
+                                            style: const TextStyle(
+                                                color: textMain)),
+                                        onTap: () =>
+                                            Navigator.pop(ctx, 'lock'),
+                                      ),
+                                    ]),
+                              ),
+                            );
+                            if (action == null) return;
+                            if (action == 'lock' && !isLocked) {
+                              if (!await hasChatPin()) {
+                                if (!context.mounted) return;
+                                final set = await promptSetPin(context, me);
+                                if (!set) return;
+                              }
+                            }
+                            if (action == 'lock' && isLocked) {
+                              final ok = await ensureChatUnlocked(
+                                  context, me, docs[i].id, true);
+                              if (!ok) return;
+                              unlockedChats.remove(docs[i].id);
+                            }
+                            final field = action == 'pin'
+                                ? 'pinnedBy'
+                                : action == 'lock'
+                                    ? 'lockedBy'
+                                    : 'mutedBy';
+                            final on = action == 'pin'
+                                ? isPinned
+                                : action == 'lock'
+                                    ? isLocked
+                                    : isMuted;
+                            await docs[i].reference.set({
+                              field: on
+                                  ? FieldValue.arrayRemove([me.uid])
+                                  : FieldValue.arrayUnion([me.uid]),
+                            }, SetOptions(merge: true));
+                          },
                         );
                       },
                     );
@@ -1915,6 +2211,7 @@ class _ChatListPageState extends State<ChatListPage> {
 // Profile
 // ---------------------------------------------------------------------------
 
+
 class ProfilePage extends StatelessWidget {
   final AppUser me;
   const ProfilePage({super.key, required this.me});
@@ -1925,6 +2222,7 @@ class ProfilePage extends StatelessWidget {
     final photoC = TextEditingController(text: me.photoUrl);
     final songTitleC = TextEditingController(text: me.songTitle);
     final songUrlC = TextEditingController(text: me.songUrl);
+    var isPrivate = me.isPrivate;
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -2024,6 +2322,29 @@ class ProfilePage extends StatelessWidget {
                 style: const TextStyle(color: textMain),
                 decoration: inputDeco(
                     'Song link (YouTube/Spotify)', CupertinoIcons.link)),
+            const SizedBox(height: 14),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Private account 🔒',
+                            style: TextStyle(
+                                color: textMain,
+                                fontWeight: FontWeight.w700)),
+                        Text(
+                            'Only approved followers can see your posts and stories',
+                            style: TextStyle(color: textDim, fontSize: 12)),
+                      ]),
+                ),
+                CupertinoSwitch(
+                    value: isPrivate,
+                    activeTrackColor: purple,
+                    onChanged: (v) => setSheet(() => isPrivate = v)),
+              ],
+            ),
             const SizedBox(height: 20),
             GradientButton(
                 label: 'Save', onTap: () => Navigator.pop(ctx, true)),
@@ -2039,6 +2360,7 @@ class ProfilePage extends StatelessWidget {
         'photoUrl': photoC.text.trim(),
         'songTitle': songTitleC.text.trim(),
         'songUrl': songUrlC.text.trim(),
+        'isPrivate': isPrivate,
       });
       if (context.mounted) showToast(context, 'Profile updated');
     }
@@ -2085,13 +2407,7 @@ class ProfilePage extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: GestureDetector(
-                onTap: () async {
-                  await Clipboard.setData(
-                      ClipboardData(text: '@${me.username} on Lumi Chat'));
-                  if (context.mounted) {
-                    showToast(context, 'Username copied — share it anywhere');
-                  }
-                },
+                onTap: () => showProfileShareCard(context, me),
                 child: Container(
                   height: 54,
                   alignment: Alignment.center,
@@ -2192,6 +2508,108 @@ class ProfilePage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+              child: GestureDetector(
+                onTap: () => showQrProfile(context, me),
+                child: Container(
+                  height: 54,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                      color: card,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: const Color(0xFF232B4D))),
+                  child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(CupertinoIcons.qrcode,
+                            color: textMain, size: 19),
+                        SizedBox(width: 8),
+                        Text('QR code',
+                            style: TextStyle(
+                                color: textMain,
+                                fontWeight: FontWeight.w700)),
+                      ]),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: GestureDetector(
+                onTap: () => requestVerified(context, me),
+                child: Container(
+                  height: 54,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                      color: card,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: const Color(0xFF232B4D))),
+                  child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(CupertinoIcons.checkmark_seal_fill,
+                            color: Color(0xFF38BDF8), size: 19),
+                        SizedBox(width: 8),
+                        Text('Get verified',
+                            style: TextStyle(
+                                color: textMain,
+                                fontWeight: FontWeight.w700)),
+                      ]),
+                ),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: () => promptSetPin(context, me),
+            child: Container(
+              height: 54,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                  color: card,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFF232B4D))),
+              child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(CupertinoIcons.lock_fill,
+                        color: Color(0xFFF5C542), size: 19),
+                    SizedBox(width: 9),
+                    Text('Chat lock PIN',
+                        style: TextStyle(
+                            color: textMain,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 16)),
+                  ]),
+            ),
+          ),
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: () => Navigator.push(context,
+                MaterialPageRoute(builder: (_) => SwitchAccountPage(me: me))),
+            child: Container(
+              height: 54,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                  color: card,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: const Color(0xFF232B4D))),
+              child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(CupertinoIcons.arrow_2_circlepath,
+                        color: textMain, size: 19),
+                    SizedBox(width: 9),
+                    Text('Switch account',
+                        style: TextStyle(
+                            color: textMain,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 16)),
+                  ]),
+            ),
+          ),
+          ScheduledPostsSection(me: me),
+          const SizedBox(height: 12),
           GestureDetector(
             onTap: () async {
               final ok = await confirmDialog(
@@ -2236,536 +2654,3 @@ class ProfilePage extends StatelessWidget {
 }
 
 
-// ---------------------------------------------------------------------------
-// Social: counts, profile song, relationship buttons, friends, user profile
-// ---------------------------------------------------------------------------
-
-class CountsRow extends StatelessWidget {
-  final String uid;
-  final AppUser me;
-  const CountsRow({super.key, required this.uid, required this.me});
-
-  Widget _count(BuildContext context, String label,
-      Stream<QuerySnapshot<Map<String, dynamic>>> st,
-      Stream<List<String>> ids) {
-    return Expanded(
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-              builder: (_) =>
-                  UserListPage(title: label, me: me, idsStream: ids)),
-        ),
-        child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: st,
-          builder: (context, snap) => Column(
-            children: [
-              Text('${snap.data?.docs.length ?? 0}',
-                  style: const TextStyle(
-                      color: textMain,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 2),
-              Text(label,
-                  style: const TextStyle(color: textDim, fontSize: 12.5)),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      decoration: BoxDecoration(
-          color: card,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: const Color(0xFF232B4D))),
-      child: Row(
-        children: [
-          Expanded(child: PostCountStat(uid: uid)),
-          _count(
-              context,
-              'Friends',
-              db
-                  .collection('friendships')
-                  .where('users', arrayContains: uid)
-                  .snapshots(),
-              db
-                  .collection('friendships')
-                  .where('users', arrayContains: uid)
-                  .snapshots()
-                  .map((snap) => <String>[
-                        for (final d in snap.docs)
-                          ...(List<String>.from(d.data()['users'] ?? const [])
-                              .where((x) => x != uid)),
-                      ])),
-          _count(
-              context,
-              'Followers',
-              db
-                  .collection('follows')
-                  .where('followingUid', isEqualTo: uid)
-                  .snapshots(),
-              db
-                  .collection('follows')
-                  .where('followingUid', isEqualTo: uid)
-                  .snapshots()
-                  .map((snap) => <String>[
-                        for (final d in snap.docs)
-                          d.data()['followerUid'].toString()
-                      ])),
-          _count(
-              context,
-              'Following',
-              db
-                  .collection('follows')
-                  .where('followerUid', isEqualTo: uid)
-                  .snapshots(),
-              db
-                  .collection('follows')
-                  .where('followerUid', isEqualTo: uid)
-                  .snapshots()
-                  .map((snap) => <String>[
-                        for (final d in snap.docs)
-                          d.data()['followingUid'].toString()
-                      ])),
-        ],
-      ),
-    );
-  }
-}
-
-class SongCard extends StatelessWidget {
-  final AppUser user;
-  const SongCard({super.key, required this.user});
-
-  Future<void> _open(BuildContext context) async {
-    final url = user.songUrl.trim();
-    if (url.isEmpty) return;
-    final uri = Uri.tryParse(url);
-    var opened = false;
-    if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
-      opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    }
-    if (!opened) {
-      await Clipboard.setData(ClipboardData(text: url));
-      if (context.mounted) showToast(context, 'Song link copied');
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () => _open(context),
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration:
-            BoxDecoration(color: card, borderRadius: BorderRadius.circular(22)),
-        child: Row(
-          children: [
-            Container(
-              width: 48,
-              height: 48,
-              decoration: BoxDecoration(
-                gradient:
-                    const LinearGradient(colors: [purple, Color(0xFFEC4899)]),
-                borderRadius: BorderRadius.circular(15),
-              ),
-              child: const Icon(CupertinoIcons.play_fill, color: Colors.white),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text('Profile song',
-                      style: TextStyle(color: textDim, fontSize: 12)),
-                  const SizedBox(height: 2),
-                  Text(
-                      user.songTitle.isNotEmpty
-                          ? user.songTitle
-                          : 'Song link',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                          color: textMain,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 15.5)),
-                ],
-              ),
-            ),
-            const Icon(CupertinoIcons.music_note_2, color: purple),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ActionButton extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool filled;
-  final VoidCallback onTap;
-  const _ActionButton(
-      {required this.label,
-      required this.icon,
-      required this.onTap,
-      this.filled = false});
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: Container(
-          height: 46,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            gradient: filled
-                ? const LinearGradient(colors: [purple, purple2])
-                : null,
-            color: filled ? null : card2,
-            borderRadius: BorderRadius.circular(15),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 17, color: Colors.white),
-              const SizedBox(width: 7),
-              Flexible(
-                child: Text(label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13.5)),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Add friend / accept / cancel / unfriend + follow + close-friend toggle.
-class RelationshipButtons extends StatelessWidget {
-  final AppUser me;
-  final AppUser other;
-  const RelationshipButtons({super.key, required this.me, required this.other});
-
-  @override
-  Widget build(BuildContext context) {
-    return BlockedGate(
-      me: me.uid,
-      other: other.uid,
-      builder: (iBlocked, theyBlocked) {
-        if (iBlocked || theyBlocked) {
-          return Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-                color: card, borderRadius: BorderRadius.circular(18)),
-            child: Row(children: [
-              const Icon(CupertinoIcons.nosign,
-                  color: Color(0xFFFF6B6B), size: 20),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                    iBlocked
-                        ? 'You blocked ${other.name}.'
-                        : 'This user is unavailable.',
-                    style: const TextStyle(color: textDim)),
-              ),
-              if (iBlocked)
-                TextButton(
-                  onPressed: () => unblockUser(me.uid, other.uid),
-                  child: const Text('Unblock',
-                      style: TextStyle(
-                          color: purple, fontWeight: FontWeight.w700)),
-                ),
-            ]),
-          );
-        }
-        return _buttons(context);
-      },
-    );
-  }
-
-  Widget _buttons(BuildContext context) {
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: db
-          .collection('friendships')
-          .doc(convIdFor(me.uid, other.uid))
-          .snapshots(),
-      builder: (context, fs) {
-        final isFriend = fs.data?.exists ?? false;
-        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          stream: db
-              .collection('friendRequests')
-              .doc('${me.uid}_${other.uid}')
-              .snapshots(),
-          builder: (context, out) {
-            final sent = out.data?.exists ?? false;
-            return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-              stream: db
-                  .collection('friendRequests')
-                  .doc('${other.uid}_${me.uid}')
-                  .snapshots(),
-              builder: (context, inc) {
-                final incoming = inc.data?.exists ?? false;
-                return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                  stream: db
-                      .collection('follows')
-                      .doc('${me.uid}_${other.uid}')
-                      .snapshots(),
-                  builder: (context, fol) {
-                    final following = fol.data?.exists ?? false;
-                    return StreamBuilder<
-                        DocumentSnapshot<Map<String, dynamic>>>(
-                      stream: db
-                          .collection('closeFriends')
-                          .doc('${me.uid}_${other.uid}')
-                          .snapshots(),
-                      builder: (context, cf) {
-                        final isClose = cf.data?.exists ?? false;
-                        return Column(
-                          children: [
-                            Row(
-                              children: [
-                                if (isFriend)
-                                  _ActionButton(
-                                    label: 'Friends',
-                                    icon: CupertinoIcons
-                                        .checkmark_circle_fill,
-                                    onTap: () async {
-                                      final ok = await confirmDialog(
-                                          context,
-                                          'Unfriend?',
-                                          'Remove ${other.name} from your friends?',
-                                          action: 'Unfriend',
-                                          destructive: true);
-                                      if (ok) {
-                                        await unfriend(me.uid, other.uid);
-                                      }
-                                    },
-                                  )
-                                else if (incoming)
-                                  _ActionButton(
-                                    label: 'Accept request',
-                                    icon: CupertinoIcons.checkmark_circle_fill,
-                                    filled: true,
-                                    onTap: () async {
-                                      await acceptFriendRequest(me, other);
-                                      if (context.mounted) {
-                                        showToast(context,
-                                            'You are now friends 🎉');
-                                      }
-                                    },
-                                  )
-                                else if (sent)
-                                  _ActionButton(
-                                    label: 'Request sent',
-                                    icon: CupertinoIcons.clock_fill,
-                                    onTap: () =>
-                                        cancelFriendRequest(me.uid, other.uid),
-                                  )
-                                else
-                                  _ActionButton(
-                                    label: 'Add friend',
-                                    icon: CupertinoIcons.person_badge_plus,
-                                    filled: true,
-                                    onTap: () async {
-                                      await sendFriendRequest(me, other);
-                                      if (context.mounted) {
-                                        showToast(
-                                            context, 'Friend request sent');
-                                      }
-                                    },
-                                  ),
-                                const SizedBox(width: 10),
-                                _ActionButton(
-                                  label: following ? 'Following' : 'Follow',
-                                  icon: following
-                                      ? CupertinoIcons.checkmark
-                                      : CupertinoIcons.plus,
-                                  onTap: () => following
-                                      ? unfollowUser(me.uid, other.uid)
-                                      : followUser(me, other),
-                                ),
-                              ],
-                            ),
-                            if (incoming && !isFriend) ...[
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  _ActionButton(
-                                    label: 'Decline request',
-                                    icon: CupertinoIcons.xmark,
-                                    onTap: () => declineFriendRequest(
-                                        me.uid, other.uid),
-                                  ),
-                                ],
-                              ),
-                            ],
-                            if (isFriend) ...[
-                              const SizedBox(height: 10),
-                              Row(
-                                children: [
-                                  _ActionButton(
-                                    label: isClose
-                                        ? 'Close friend 💚'
-                                        : 'Add to close friends',
-                                    icon: isClose
-                                        ? CupertinoIcons.heart_fill
-                                        : CupertinoIcons.heart,
-                                    filled: isClose,
-                                    onTap: () async {
-                                      await setCloseFriend(
-                                          me.uid, other.uid, !isClose);
-                                      if (context.mounted) {
-                                        showToast(
-                                            context,
-                                            isClose
-                                                ? 'Removed from close friends'
-                                                : 'Added to close friends 💚');
-                                      }
-                                    },
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ],
-                        );
-                      },
-                    );
-                  },
-                );
-              },
-            );
-          },
-        );
-      },
-    );
-  }
-}
-
-class UserProfilePage extends StatelessWidget {
-  final AppUser me;
-  final AppUser other;
-  const UserProfilePage({super.key, required this.me, required this.other});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: bg,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ),
-      body: StreamBuilder<AppUser?>(
-        stream: userStream(other.uid),
-        builder: (context, snap) {
-          final u = snap.data ?? other;
-          return ListView(
-            padding: const EdgeInsets.fromLTRB(22, 6, 22, 28),
-            children: [
-              Center(child: Avatar(user: u, size: 104)),
-              const SizedBox(height: 16),
-              Center(child: NameWithBadge(user: u, fontSize: 23)),
-              const SizedBox(height: 5),
-              Center(
-                  child: Text('@${u.username} • ${lastSeenLabel(u)}',
-                      style: const TextStyle(color: textDim, fontSize: 14))),
-              if (u.bio.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Center(
-                    child: Text(u.bio,
-                        textAlign: TextAlign.center,
-                        style:
-                            const TextStyle(color: textMain, height: 1.45))),
-              ],
-              MutualFriendsLabel(me: me, other: u),
-              const SizedBox(height: 22),
-              CountsRow(uid: u.uid, me: me),
-              HighlightsRow(me: me, uid: u.uid),
-              if (u.songTitle.isNotEmpty || u.songUrl.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                SongCard(user: u),
-              ],
-              const SizedBox(height: 18),
-              RelationshipButtons(me: me, other: u),
-              const SizedBox(height: 12),
-              GradientButton(
-                label: 'Message',
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) => ChatPage(me: me, other: u)),
-                ),
-              ),
-              const SizedBox(height: 12),
-              BlockedGate(
-                me: me.uid,
-                other: u.uid,
-                builder: (iBlocked, theyBlocked) => GestureDetector(
-                  onTap: () async {
-                    if (iBlocked) {
-                      await unblockUser(me.uid, u.uid);
-                      if (context.mounted) {
-                        showToast(context, '${u.name} unblocked');
-                      }
-                    } else {
-                      final ok = await confirmDialog(
-                          context,
-                          'Block ${u.name}?',
-                          'They will not be able to message you or see your stories.',
-                          action: 'Block',
-                          destructive: true);
-                      if (ok) {
-                        await blockUser(me.uid, u.uid);
-                        if (context.mounted) {
-                          showToast(context, '${u.name} blocked');
-                        }
-                      }
-                    }
-                  },
-                  child: Container(
-                    height: 52,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                        color: card,
-                        borderRadius: BorderRadius.circular(18),
-                        border:
-                            Border.all(color: const Color(0xFF232B4D))),
-                    child: Text(iBlocked ? 'Unblock user' : 'Block user',
-                        style: const TextStyle(
-                            color: Color(0xFFFF6B6B),
-                            fontWeight: FontWeight.w700,
-                            fontSize: 15.5)),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 22),
-              const Text('Posts',
-                  style: TextStyle(
-                      color: textMain,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 10),
-              SizedBox(height: 420, child: PostGrid(me: me, uid: u.uid)),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
