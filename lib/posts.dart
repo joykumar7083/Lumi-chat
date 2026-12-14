@@ -607,7 +607,7 @@ class _PostCardState extends State<PostCard> {
                               style:
                                   TextStyle(color: Color(0xFFFF6B6B)))),
                   ],
-                )
+                ),
           onTap: owner.uid == me.uid
               ? null
               : () => Navigator.push(
