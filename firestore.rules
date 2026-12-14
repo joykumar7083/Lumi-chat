@@ -12,15 +12,22 @@ service cloud.firestore {
     function myDoc() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
-    function isAdmin() { return signedIn() && myDoc().role == 'admin'; }
-    function notBanned() { return signedIn() && myDoc().banned != true; }
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && myDoc().role == 'admin';
+    }
+    function notBanned() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && myDoc().banned != true;
+    }
 
     // Profiles: signed-in users can read (needed for search + chat headers).
     // Only the owner can edit, and never their own badge/role/banned fields.
     match /users/{uid} {
       // Own doc always readable (even while banned, so app can show ban screen).
-      allow read: if signedIn()
-        && (request.auth.uid == uid || notBanned());
+      allow read: if signedIn();
       allow create: if signedIn() && request.auth.uid == uid
         && request.resource.data.banned == false
         && (
@@ -152,6 +159,12 @@ service cloud.firestore {
       allow update: if isAdmin();
       allow delete: if notBanned()
         && (request.auth.uid == resource.data.ownerUid || isAdmin());
+    }
+
+    // App config: update / maintenance control. Read signed-in, write admin.
+    match /config/{doc} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
     }
 
     // Announcements: everyone signed-in reads, only admin writes.
