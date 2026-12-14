@@ -38,7 +38,7 @@ async function notify(request, env) {
   if (!env.FCM_SERVICE_ACCOUNT) {
     return Response.json({ error: 'FCM secret not set' }, { status: 500 });
   }
-  const { token, title, body } = await request.json();
+  const { token, title, body, data: payloadData } = await request.json();
   if (!token || typeof token !== 'string' || token.length < 20) {
     return Response.json({ error: 'bad token' }, { status: 400 });
   }
@@ -59,6 +59,10 @@ async function notify(request, env) {
             title: String(title || 'Lumi Chat').slice(0, 80),
             body: String(body || '').slice(0, 200),
           },
+          data: Object.fromEntries(
+            Object.entries(payloadData && typeof payloadData === 'object' ? payloadData : {})
+              .slice(0, 10)
+              .map(([k, v]) => [String(k).slice(0, 40), String(v).slice(0, 200)])),
           android: { priority: 'high' },
         },
       }),
