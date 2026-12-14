@@ -1,0 +1,1804 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+
+// ---------------------------------------------------------------------------
+// Config
+// ---------------------------------------------------------------------------
+
+/// Signing up with this email OR with username "yuta" grants admin role +
+/// Developer badge. Change before sharing the app widely.
+const String adminEmail = 'admin@lumichat.app';
+const String adminUsername = 'yuta';
+
+/// TODO(Cloudflare R2): set this to your Worker upload endpoint later.
+/// Empty = image upload disabled (graceful toast). When set, the app will
+/// ask for an image URL as a placeholder until real upload is wired.
+const String r2UploadEndpoint = '';
+
+const Color bg = Color(0xFF0B0E1A);
+const Color card = Color(0xFF151A2E);
+const Color card2 = Color(0xFF1C2340);
+const Color purple = Color(0xFF8B5CF6);
+const Color purple2 = Color(0xFF6D28D9);
+const Color textMain = Color(0xFFF4F6FF);
+const Color textDim = Color(0xFF9AA3C7);
+
+FirebaseFirestore get db => FirebaseFirestore.instance;
+FirebaseAuth get auth => FirebaseAuth.instance;
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp();
+  runApp(const LumiApp());
+}
+
+class LumiApp extends StatelessWidget {
+  const LumiApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'Lumi Chat',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: bg,
+        colorScheme: const ColorScheme.dark(
+          primary: purple,
+          surface: card,
+        ),
+        useMaterial3: true,
+      ),
+      home: const AuthGate(),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Models / helpers
+// ---------------------------------------------------------------------------
+
+class AppUser {
+  final String uid;
+  final String name;
+  final String username;
+  final String bio;
+  final String photoUrl;
+  final String badge; // none/developer/moderator/vip/premium/verified
+  final String role; // user/admin
+  final bool banned;
+  final bool online;
+  final Timestamp? lastSeen;
+
+  const AppUser({
+    required this.uid,
+    required this.name,
+    required this.username,
+    this.bio = '',
+    this.photoUrl = '',
+    this.badge = 'none',
+    this.role = 'user',
+    this.banned = false,
+    this.online = false,
+    this.lastSeen,
+  });
+
+  factory AppUser.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final d = doc.data() ?? <String, dynamic>{};
+    return AppUser(
+      uid: doc.id,
+      name: (d['name'] ?? 'User').toString(),
+      username: (d['username'] ?? '').toString(),
+      bio: (d['bio'] ?? '').toString(),
+      photoUrl: (d['photoUrl'] ?? '').toString(),
+      badge: (d['badge'] ?? 'none').toString(),
+      role: (d['role'] ?? 'user').toString(),
+      banned: d['banned'] == true,
+      online: d['online'] == true,
+      lastSeen: d['lastSeen'] as Timestamp?,
+    );
+  }
+
+  bool get isAdmin => role == 'admin';
+}
+
+Stream<AppUser?> userStream(String uid) => db
+    .collection('users')
+    .doc(uid)
+    .snapshots()
+    .map((d) => d.exists ? AppUser.fromDoc(d) : null);
+
+String convIdFor(String a, String b) {
+  final ids = [a, b]..sort();
+  return ids.join('_');
+}
+
+String timeLabel(Timestamp? ts) {
+  if (ts == null) return '';
+  final t = ts.toDate();
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(t.year, t.month, t.day);
+  String hm() {
+    final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+    final m = t.minute.toString().padLeft(2, '0');
+    return '$h:$m ${t.hour >= 12 ? 'PM' : 'AM'}';
+  }
+
+  if (day == today) return hm();
+  if (today.difference(day).inDays == 1) return 'Yesterday';
+  return '${t.day}/${t.month}/${t.year % 100}';
+}
+
+String lastSeenLabel(AppUser u) {
+  if (u.online) return 'Online';
+  if (u.lastSeen == null) return 'Offline';
+  return 'Last seen ${timeLabel(u.lastSeen)}';
+}
+
+void showToast(BuildContext context, String msg, {bool error = false}) {
+  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Row(
+        children: [
+          Icon(error ? CupertinoIcons.exclamationmark_circle_fill
+                     : CupertinoIcons.checkmark_circle_fill,
+              color: error ? const Color(0xFFFF6B6B) : const Color(0xFF34D399),
+              size: 20),
+          const SizedBox(width: 10),
+          Expanded(child: Text(msg, style: const TextStyle(color: textMain))),
+        ],
+      ),
+      backgroundColor: card2,
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      margin: const EdgeInsets.fromLTRB(24, 0, 24, 28),
+      duration: const Duration(milliseconds: 2600),
+    ),
+  );
+}
+
+Future<bool> confirmDialog(BuildContext context, String title, String body,
+    {String action = 'OK', bool destructive = false}) async {
+  final r = await showCupertinoDialog<bool>(
+    context: context,
+    builder: (_) => CupertinoAlertDialog(
+      title: Text(title),
+      content: Text(body),
+      actions: [
+        CupertinoDialogAction(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Cancel'),
+        ),
+        CupertinoDialogAction(
+          isDestructiveAction: destructive,
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(action),
+        ),
+      ],
+    ),
+  );
+  return r ?? false;
+}
+
+// ---------------------------------------------------------------------------
+// Badge + avatar widgets
+// ---------------------------------------------------------------------------
+
+class BadgePill extends StatelessWidget {
+  final String badge;
+  const BadgePill({super.key, required this.badge});
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, icon, color) = switch (badge) {
+      'developer' => ('Developer', CupertinoIcons.crown_fill, const Color(0xFFF5C542)),
+      'moderator' => ('Moderator', CupertinoIcons.shield_fill, const Color(0xFF4F8CFF)),
+      'vip' => ('VIP', CupertinoIcons.diamond_fill, const Color(0xFF2DD4BF)),
+      'premium' => ('Premium', CupertinoIcons.star_fill, const Color(0xFFA78BFA)),
+      'verified' => ('Verified', CupertinoIcons.checkmark_seal_fill, const Color(0xFF38BDF8)),
+      _ => ('', CupertinoIcons.circle, Colors.transparent),
+    };
+    if (label.isEmpty) return const SizedBox.shrink();
+    final dark = badge == 'developer' || badge == 'vip';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: [color, color.withValues(alpha: 0.75)]),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: dark ? Colors.black87 : Colors.white),
+          const SizedBox(width: 4),
+          Text(label,
+              style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: dark ? Colors.black87 : Colors.white)),
+        ],
+      ),
+    );
+  }
+}
+
+class Avatar extends StatelessWidget {
+  final AppUser user;
+  final double size;
+  const Avatar({super.key, required this.user, this.size = 54});
+
+  @override
+  Widget build(BuildContext context) {
+    final initial = user.name.isNotEmpty ? user.name[0].toUpperCase() : '?';
+    return Stack(
+      children: [
+        Container(
+          width: size,
+          height: size,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: const LinearGradient(colors: [purple, Color(0xFFEC4899)]),
+            image: user.photoUrl.isNotEmpty
+                ? DecorationImage(
+                    image: NetworkImage(user.photoUrl), fit: BoxFit.cover)
+                : null,
+          ),
+          alignment: Alignment.center,
+          child: user.photoUrl.isEmpty
+              ? Text(initial,
+                  style: TextStyle(
+                      fontSize: size * 0.42,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white))
+              : null,
+        ),
+        if (user.online)
+          Positioned(
+            right: 1,
+            bottom: 1,
+            child: Container(
+              width: 14,
+              height: 14,
+              decoration: BoxDecoration(
+                color: const Color(0xFF22C55E),
+                shape: BoxShape.circle,
+                border: Border.all(color: bg, width: 2.5),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class NameWithBadge extends StatelessWidget {
+  final AppUser user;
+  final double fontSize;
+  const NameWithBadge({super.key, required this.user, this.fontSize = 17});
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(user.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: fontSize,
+                  fontWeight: FontWeight.w700,
+                  color: textMain)),
+        ),
+        if (user.badge != 'none') ...[
+          const SizedBox(width: 7),
+          BadgePill(badge: user.badge),
+        ],
+      ],
+    );
+  }
+}
+
+InputDecoration inputDeco(String label, IconData icon) => InputDecoration(
+      labelText: label,
+      labelStyle: const TextStyle(color: textDim),
+      prefixIcon: Icon(icon, color: purple, size: 20),
+      filled: true,
+      fillColor: card,
+      border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: BorderSide.none),
+      focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(18),
+          borderSide: const BorderSide(color: purple, width: 1.4)),
+    );
+
+class GradientButton extends StatelessWidget {
+  final String label;
+  final VoidCallback? onTap;
+  final bool loading;
+  const GradientButton(
+      {super.key, required this.label, required this.onTap, this.loading = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: loading ? null : onTap,
+      child: Container(
+        height: 54,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(colors: [purple, purple2]),
+          borderRadius: BorderRadius.circular(18),
+          boxShadow: [
+            BoxShadow(
+                color: purple.withValues(alpha: 0.4),
+                blurRadius: 18,
+                offset: const Offset(0, 8)),
+          ],
+        ),
+        child: loading
+            ? const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                    strokeWidth: 2.4, color: Colors.white))
+            : Text(label,
+                style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white)),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Auth gate + presence
+// ---------------------------------------------------------------------------
+
+class AuthGate extends StatefulWidget {
+  const AuthGate({super.key});
+  @override
+  State<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
+  String? _presenceUid;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<void> _presence(bool online) async {
+    final u = auth.currentUser;
+    if (u == null) return;
+    try {
+      await db.collection('users').doc(u.uid).update({
+        'online': online,
+        'lastSeen': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _presence(state == AppLifecycleState.resumed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: auth.authStateChanges(),
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+              body: Center(child: CircularProgressIndicator(color: purple)));
+        }
+        final user = snap.data;
+        if (user == null) return const LoginPage();
+        if (_presenceUid != user.uid) {
+          _presenceUid = user.uid;
+          _presence(true);
+        }
+        return StreamBuilder<AppUser?>(
+          stream: userStream(user.uid),
+          builder: (context, s2) {
+            final me = s2.data;
+            if (me == null) {
+              return const Scaffold(
+                  body: Center(
+                      child: CircularProgressIndicator(color: purple)));
+            }
+            if (me.banned) return BannedPage(me: me);
+            return HomePage(me: me);
+          },
+        );
+      },
+    );
+  }
+}
+
+class BannedPage extends StatelessWidget {
+  final AppUser me;
+  const BannedPage({super.key, required this.me});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(CupertinoIcons.nosign,
+                  size: 72, color: Color(0xFFFF6B6B)),
+              const SizedBox(height: 20),
+              const Text('Account banned',
+                  style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      color: textMain)),
+              const SizedBox(height: 10),
+              const Text(
+                  'Your account has been banned by an admin. '
+                  'If you think this is a mistake, contact the developer.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: textDim, height: 1.5)),
+              const SizedBox(height: 28),
+              GradientButton(
+                  label: 'Log out', onTap: () => auth.signOut()),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Login / Sign up
+// ---------------------------------------------------------------------------
+
+class LoginPage extends StatefulWidget {
+  const LoginPage({super.key});
+  @override
+  State<LoginPage> createState() => _LoginPageState();
+}
+
+class _LoginPageState extends State<LoginPage> {
+  bool signup = false;
+  bool busy = false;
+  final nameC = TextEditingController();
+  final userC = TextEditingController();
+  final emailC = TextEditingController();
+  final passC = TextEditingController();
+
+  @override
+  void dispose() {
+    nameC.dispose();
+    userC.dispose();
+    emailC.dispose();
+    passC.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final email = emailC.text.trim();
+    final pass = passC.text;
+    if (email.isEmpty || pass.length < 6) {
+      showToast(context, 'Email dao ar password kompokkhe 6 character',
+          error: true);
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      if (signup) {
+        final name = nameC.text.trim();
+        final username = userC.text.trim().toLowerCase();
+        if (name.isEmpty || username.length < 3) {
+          throw 'Nam dao, username kompokkhe 3 character';
+        }
+        if (!RegExp(r'^[a-z0-9_.]+$').hasMatch(username)) {
+          throw 'Username-e sudhu choto hater letter, number, _ . hobe';
+        }
+        final taken = await db
+            .collection('users')
+            .where('username', isEqualTo: username)
+            .limit(1)
+            .get();
+        if (taken.docs.isNotEmpty) throw 'Ei username already neya hoyeche';
+        final cred = await auth.createUserWithEmailAndPassword(
+            email: email, password: pass);
+        final isDev = email.toLowerCase() == adminEmail ||
+            username == adminUsername;
+        await db.collection('users').doc(cred.user!.uid).set({
+          'name': name,
+          'username': username,
+          'email': email,
+          'bio': '',
+          'photoUrl': '',
+          'badge': isDev ? 'developer' : 'none',
+          'role': isDev ? 'admin' : 'user',
+          'banned': false,
+          'online': true,
+          'lastSeen': FieldValue.serverTimestamp(),
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+      } else {
+        await auth.signInWithEmailAndPassword(email: email, password: pass);
+      }
+    } on FirebaseAuthException catch (e) {
+      if (mounted) {
+        showToast(context, e.message ?? 'Login failed', error: true);
+      }
+    } catch (e) {
+      if (mounted) showToast(context, e.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(28, 48, 28, 28),
+          children: [
+            Container(
+              width: 84,
+              height: 84,
+              decoration: BoxDecoration(
+                gradient:
+                    const LinearGradient(colors: [purple, Color(0xFFEC4899)]),
+                borderRadius: BorderRadius.circular(26),
+                boxShadow: [
+                  BoxShadow(
+                      color: purple.withValues(alpha: 0.45),
+                      blurRadius: 28,
+                      offset: const Offset(0, 12)),
+                ],
+              ),
+              child: const Icon(CupertinoIcons.chat_bubble_2_fill,
+                  color: Colors.white, size: 42),
+            ),
+            const SizedBox(height: 24),
+            const Text('Lumi Chat',
+                style: TextStyle(
+                    fontSize: 36,
+                    fontWeight: FontWeight.w800,
+                    color: textMain)),
+            const SizedBox(height: 6),
+            Text(signup ? 'Notun account kholo' : 'Abar welcome back',
+                style: const TextStyle(color: textDim, fontSize: 15)),
+            const SizedBox(height: 36),
+            if (signup) ...[
+              TextField(
+                  controller: nameC,
+                  style: const TextStyle(color: textMain),
+                  decoration: inputDeco('Full name', CupertinoIcons.person)),
+              const SizedBox(height: 14),
+              TextField(
+                  controller: userC,
+                  style: const TextStyle(color: textMain),
+                  decoration: inputDeco('Username', CupertinoIcons.at)),
+              const SizedBox(height: 14),
+            ],
+            TextField(
+                controller: emailC,
+                keyboardType: TextInputType.emailAddress,
+                style: const TextStyle(color: textMain),
+                decoration: inputDeco('Email', CupertinoIcons.mail)),
+            const SizedBox(height: 14),
+            TextField(
+                controller: passC,
+                obscureText: true,
+                style: const TextStyle(color: textMain),
+                decoration: inputDeco('Password', CupertinoIcons.lock)),
+            const SizedBox(height: 24),
+            GradientButton(
+                label: signup ? 'Create account' : 'Log in',
+                loading: busy,
+                onTap: _submit),
+            const SizedBox(height: 18),
+            Center(
+              child: GestureDetector(
+                onTap: () => setState(() => signup = !signup),
+                child: Text(
+                  signup
+                      ? 'Account ache? Log in koro'
+                      : 'Account nai? Sign up koro',
+                  style: const TextStyle(
+                      color: purple, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Home shell
+// ---------------------------------------------------------------------------
+
+class HomePage extends StatefulWidget {
+  final AppUser me;
+  const HomePage({super.key, required this.me});
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  int tab = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final me = widget.me;
+    final pages = [
+      ChatListPage(me: me),
+      SearchPage(me: me),
+      ProfilePage(me: me),
+      if (me.isAdmin) AdminPage(me: me),
+    ];
+    final items = <(IconData, String)>[
+      (CupertinoIcons.chat_bubble_2_fill, 'Chats'),
+      (CupertinoIcons.search, 'Search'),
+      (CupertinoIcons.person_fill, 'Profile'),
+      if (me.isAdmin) (CupertinoIcons.shield_fill, 'Admin'),
+    ];
+    return Scaffold(
+      body: IndexedStack(index: tab, children: pages),
+      bottomNavigationBar: Container(
+        decoration: const BoxDecoration(
+          color: Color(0xF2151A2E),
+          border: Border(top: BorderSide(color: Color(0xFF232B4D))),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Row(
+            children: [
+              for (var i = 0; i < items.length; i++)
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() => tab = i),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 9),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AnimatedScale(
+                            scale: tab == i ? 1.18 : 1.0,
+                            duration: const Duration(milliseconds: 180),
+                            child: Icon(items[i].$1,
+                                size: 24,
+                                color: tab == i ? purple : textDim),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(items[i].$2,
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: tab == i ? purple : textDim)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class PageHeader extends StatelessWidget {
+  final String title;
+  final Widget? trailing;
+  const PageHeader({super.key, required this.title, this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(22, 18, 22, 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(title,
+                style: const TextStyle(
+                    fontSize: 34,
+                    fontWeight: FontWeight.w800,
+                    color: textMain)),
+          ),
+          if (trailing != null) trailing!,
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Chat list
+// ---------------------------------------------------------------------------
+
+class ChatListPage extends StatefulWidget {
+  final AppUser me;
+  const ChatListPage({super.key, required this.me});
+  @override
+  State<ChatListPage> createState() => _ChatListPageState();
+}
+
+class _ChatListPageState extends State<ChatListPage> {
+  String? dismissedAnnouncement;
+
+  @override
+  Widget build(BuildContext context) {
+    final me = widget.me;
+    return SafeArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const PageHeader(title: 'Chats'),
+          StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+            stream: db.collection('announcements').doc('latest').snapshots(),
+            builder: (context, snap) {
+              final d = snap.data?.data();
+              final text = (d?['text'] ?? '').toString();
+              final stamp = (d?['createdAt'] as Timestamp?)
+                  ?.millisecondsSinceEpoch
+                  .toString();
+              if (text.isEmpty || stamp == dismissedAnnouncement) {
+                return const SizedBox.shrink();
+              }
+              return Container(
+                margin: const EdgeInsets.fromLTRB(18, 4, 18, 10),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                      colors: [purple2, Color(0xFF7C3AED)]),
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(CupertinoIcons.speaker_2_fill,
+                        color: Colors.white, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                        child: Text(text,
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600))),
+                    GestureDetector(
+                      onTap: () =>
+                          setState(() => dismissedAnnouncement = stamp),
+                      child: const Icon(CupertinoIcons.xmark,
+                          color: Colors.white70, size: 18),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+          Expanded(
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: db
+                  .collection('conversations')
+                  .where('participants', arrayContains: me.uid)
+                  .snapshots(),
+              builder: (context, snap) {
+                if (!snap.hasData) {
+                  return const Center(
+                      child: CircularProgressIndicator(color: purple));
+                }
+                final docs = [...snap.data!.docs]..sort((a, b) {
+                    final ta = a.data()['lastTime'] as Timestamp?;
+                    final tb = b.data()['lastTime'] as Timestamp?;
+                    return (tb?.millisecondsSinceEpoch ?? 0)
+                        .compareTo(ta?.millisecondsSinceEpoch ?? 0);
+                  });
+                if (docs.isEmpty) {
+                  return const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(36),
+                      child: Text(
+                          'Ekhono kono chat nai.\nSearch tab theke bondhuke khuje message dao.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: textDim, height: 1.6)),
+                    ),
+                  );
+                }
+                return ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  itemCount: docs.length,
+                  itemBuilder: (context, i) {
+                    final d = docs[i].data();
+                    final parts =
+                        List<String>.from(d['participants'] ?? const []);
+                    final otherId =
+                        parts.firstWhere((p) => p != me.uid, orElse: () => '');
+                    final unread =
+                        ((d['unread'] as Map?)?[me.uid] ?? 0) as num;
+                    final typing =
+                        ((d['typing'] as Map?)?[otherId] ?? false) == true;
+                    return StreamBuilder<AppUser?>(
+                      stream: userStream(otherId),
+                      builder: (context, s2) {
+                        final other = s2.data;
+                        if (other == null) return const SizedBox.shrink();
+                        return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 6),
+                          leading: Avatar(user: other),
+                          title: NameWithBadge(user: other),
+                          subtitle: Text(
+                            typing
+                                ? 'typing...'
+                                : (d['lastMessage'] ?? '').toString(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                color: typing
+                                    ? const Color(0xFF34D399)
+                                    : textDim,
+                                fontWeight: unread > 0
+                                    ? FontWeight.w700
+                                    : FontWeight.w400),
+                          ),
+                          trailing: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(timeLabel(d['lastTime'] as Timestamp?),
+                                  style: const TextStyle(
+                                      color: textDim, fontSize: 12)),
+                              const SizedBox(height: 5),
+                              if (unread > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                      color: purple,
+                                      borderRadius:
+                                          BorderRadius.circular(12)),
+                                  child: Text('$unread',
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700)),
+                                ),
+                            ],
+                          ),
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) =>
+                                    ChatPage(me: me, other: other)),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Search users
+// ---------------------------------------------------------------------------
+
+class SearchPage extends StatefulWidget {
+  final AppUser me;
+  const SearchPage({super.key, required this.me});
+  @override
+  State<SearchPage> createState() => _SearchPageState();
+}
+
+class _SearchPageState extends State<SearchPage> {
+  String q = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final me = widget.me;
+    return SafeArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const PageHeader(title: 'Search'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
+            child: TextField(
+              onChanged: (v) => setState(() => q = v.trim().toLowerCase()),
+              style: const TextStyle(color: textMain),
+              decoration: inputDeco('Nam ba username khujo', CupertinoIcons.search),
+            ),
+          ),
+          Expanded(
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: db.collection('users').snapshots(),
+              builder: (context, snap) {
+                if (!snap.hasData) {
+                  return const Center(
+                      child: CircularProgressIndicator(color: purple));
+                }
+                final users = snap.data!.docs
+                    .map(AppUser.fromDoc)
+                    .where((u) =>
+                        u.uid != me.uid &&
+                        !u.banned &&
+                        (q.isEmpty ||
+                            u.name.toLowerCase().contains(q) ||
+                            u.username.contains(q)))
+                    .toList()
+                  ..sort((a, b) => a.name.compareTo(b.name));
+                if (users.isEmpty) {
+                  return const Center(
+                      child: Text('Keu paoa gelo na',
+                          style: TextStyle(color: textDim)));
+                }
+                return ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  itemCount: users.length,
+                  itemBuilder: (context, i) {
+                    final u = users[i];
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      leading: Avatar(user: u),
+                      title: NameWithBadge(user: u),
+                      subtitle: Text('@${u.username} • ${lastSeenLabel(u)}',
+                          style: const TextStyle(color: textDim)),
+                      trailing: const Icon(CupertinoIcons.chat_bubble_2,
+                          color: purple),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => ChatPage(me: me, other: u)),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 1-1 chat
+// ---------------------------------------------------------------------------
+
+class ChatPage extends StatefulWidget {
+  final AppUser me;
+  final AppUser other;
+  const ChatPage({super.key, required this.me, required this.other});
+  @override
+  State<ChatPage> createState() => _ChatPageState();
+}
+
+class _ChatPageState extends State<ChatPage> {
+  final textC = TextEditingController();
+  Timer? typingTimer;
+  late final String cid = convIdFor(widget.me.uid, widget.other.uid);
+
+  DocumentReference<Map<String, dynamic>> get convRef =>
+      db.collection('conversations').doc(cid);
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureConv();
+  }
+
+  @override
+  void dispose() {
+    typingTimer?.cancel();
+    _setTyping(false);
+    textC.dispose();
+    super.dispose();
+  }
+
+  Future<void> _ensureConv() async {
+    final snap = await convRef.get();
+    if (!snap.exists) {
+      await convRef.set({
+        'participants': [widget.me.uid, widget.other.uid],
+        'lastMessage': '',
+        'lastTime': FieldValue.serverTimestamp(),
+        'unread': {widget.me.uid: 0, widget.other.uid: 0},
+        'typing': {widget.me.uid: false, widget.other.uid: false},
+      });
+    } else {
+      await convRef.update({'unread.${widget.me.uid}': 0});
+    }
+  }
+
+  Future<void> _setTyping(bool v) async {
+    try {
+      await convRef.update({'typing.${widget.me.uid}': v});
+    } catch (_) {}
+  }
+
+  void _onTextChanged(String v) {
+    _setTyping(v.isNotEmpty);
+    typingTimer?.cancel();
+    typingTimer = Timer(const Duration(seconds: 2), () => _setTyping(false));
+  }
+
+  Future<void> _send({String? imageUrl}) async {
+    final text = textC.text.trim();
+    if (text.isEmpty && imageUrl == null) return;
+    textC.clear();
+    _setTyping(false);
+    await convRef.collection('messages').add({
+      'senderId': widget.me.uid,
+      'text': text,
+      'type': imageUrl != null ? 'image' : 'text',
+      'imageUrl': imageUrl ?? '',
+      'seenBy': [widget.me.uid],
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    await convRef.set({
+      'participants': [widget.me.uid, widget.other.uid],
+      'lastMessage': imageUrl != null ? '📷 Photo' : text,
+      'lastTime': FieldValue.serverTimestamp(),
+      'unread.${widget.other.uid}': FieldValue.increment(1),
+      'unread.${widget.me.uid}': 0,
+    }, SetOptions(merge: true));
+  }
+
+  Future<void> _imageTap() async {
+    if (r2UploadEndpoint.isEmpty) {
+      showToast(context, 'Photo upload ekhono setup hoy nai (R2 ashtese)');
+      return;
+    }
+    // TODO(Cloudflare R2): pick image + POST to r2UploadEndpoint (Worker),
+    // then _send(imageUrl: returnedUrl). Placeholder: paste a URL.
+    final urlC = TextEditingController();
+    final ok = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (_) => CupertinoAlertDialog(
+        title: const Text('Photo pathao'),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: CupertinoTextField(
+              controller: urlC, placeholder: 'Image URL'),
+        ),
+        actions: [
+          CupertinoDialogAction(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          CupertinoDialogAction(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Send')),
+        ],
+      ),
+    );
+    if (ok == true && urlC.text.trim().isNotEmpty) {
+      await _send(imageUrl: urlC.text.trim());
+    }
+  }
+
+  String _lastSeenMark = '';
+
+  Future<void> _markSeen(
+      List<QueryDocumentSnapshot<Map<String, dynamic>>> docs) async {
+    final mark = docs.isEmpty ? '' : docs.first.id;
+    var changed = mark != _lastSeenMark;
+    _lastSeenMark = mark;
+    for (final d in docs) {
+      final seen = List<String>.from(d.data()['seenBy'] ?? const []);
+      if (d.data()['senderId'] != widget.me.uid &&
+          !seen.contains(widget.me.uid)) {
+        changed = true;
+        d.reference.update({
+          'seenBy': FieldValue.arrayUnion([widget.me.uid])
+        });
+      }
+    }
+    if (!changed) return;
+    try {
+      await convRef.update({'unread.${widget.me.uid}': 0});
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: card,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(CupertinoIcons.back, color: textMain),
+          onPressed: () => Navigator.pop(context),
+        ),
+        titleSpacing: 0,
+        title: StreamBuilder<AppUser?>(
+          stream: userStream(widget.other.uid),
+          builder: (context, snap) {
+            final other = snap.data ?? widget.other;
+            return Row(
+              children: [
+                Avatar(user: other, size: 40),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      NameWithBadge(user: other, fontSize: 16),
+                      StreamBuilder<
+                          DocumentSnapshot<Map<String, dynamic>>>(
+                        stream: convRef.snapshots(),
+                        builder: (context, s2) {
+                          final typing =
+                              ((s2.data?.data()?['typing'] as Map?)
+                                          ?[other.uid] ??
+                                      false) ==
+                                  true;
+                          return Text(
+                            typing ? 'typing...' : lastSeenLabel(other),
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: typing
+                                    ? const Color(0xFF34D399)
+                                    : textDim),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: convRef
+                  .collection('messages')
+                  .orderBy('createdAt', descending: true)
+                  .limit(200)
+                  .snapshots(),
+              builder: (context, snap) {
+                if (!snap.hasData) {
+                  return const Center(
+                      child: CircularProgressIndicator(color: purple));
+                }
+                final docs = snap.data!.docs;
+                WidgetsBinding.instance
+                    .addPostFrameCallback((_) => _markSeen(docs));
+                if (docs.isEmpty) {
+                  return const Center(
+                      child: Text('Prothom message ta pathao 👋',
+                          style: TextStyle(color: textDim)));
+                }
+                return ListView.builder(
+                  reverse: true,
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                  itemCount: docs.length,
+                  itemBuilder: (context, i) {
+                    final d = docs[i].data();
+                    final mine = d['senderId'] == widget.me.uid;
+                    final seen = List<String>.from(d['seenBy'] ?? const [])
+                        .contains(widget.other.uid);
+                    return Align(
+                      alignment:
+                          mine ? Alignment.centerRight : Alignment.centerLeft,
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                        constraints: BoxConstraints(
+                            maxWidth:
+                                MediaQuery.of(context).size.width * 0.74),
+                        decoration: BoxDecoration(
+                          gradient: mine
+                              ? const LinearGradient(
+                                  colors: [purple, purple2])
+                              : null,
+                          color: mine ? null : card2,
+                          borderRadius: BorderRadius.only(
+                            topLeft: const Radius.circular(20),
+                            topRight: const Radius.circular(20),
+                            bottomLeft: Radius.circular(mine ? 20 : 6),
+                            bottomRight: Radius.circular(mine ? 6 : 20),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (d['type'] == 'image' &&
+                                (d['imageUrl'] ?? '').toString().isNotEmpty)
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(14),
+                                child: Image.network(
+                                    d['imageUrl'].toString(),
+                                    width: 220,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const Icon(
+                                        CupertinoIcons.photo,
+                                        color: textDim,
+                                        size: 48)),
+                              ),
+                            if ((d['text'] ?? '').toString().isNotEmpty)
+                              Text(d['text'].toString(),
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 15.5,
+                                      height: 1.35)),
+                            const SizedBox(height: 3),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(timeLabel(d['createdAt'] as Timestamp?),
+                                    style: const TextStyle(
+                                        color: Colors.white60, fontSize: 10.5)),
+                                if (mine) ...[
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    seen
+                                        ? CupertinoIcons
+                                            .checkmark_alt_circle_fill
+                                        : CupertinoIcons.checkmark_alt,
+                                    size: 14,
+                                    color: seen
+                                        ? const Color(0xFF7DD3FC)
+                                        : Colors.white60,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(CupertinoIcons.photo_fill,
+                        color: purple, size: 26),
+                    onPressed: _imageTap,
+                  ),
+                  Expanded(
+                    child: TextField(
+                      controller: textC,
+                      onChanged: _onTextChanged,
+                      style: const TextStyle(color: textMain),
+                      minLines: 1,
+                      maxLines: 4,
+                      decoration: InputDecoration(
+                        hintText: 'Message lekho...',
+                        hintStyle: const TextStyle(color: textDim),
+                        filled: true,
+                        fillColor: card,
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 13),
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(26),
+                            borderSide: BorderSide.none),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: () => _send(),
+                    child: Container(
+                      width: 48,
+                      height: 48,
+                      decoration: const BoxDecoration(
+                        gradient: LinearGradient(colors: [purple, purple2]),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(CupertinoIcons.paperplane_fill,
+                          color: Colors.white, size: 21),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Profile
+// ---------------------------------------------------------------------------
+
+class ProfilePage extends StatelessWidget {
+  final AppUser me;
+  const ProfilePage({super.key, required this.me});
+
+  Future<void> _edit(BuildContext context) async {
+    final nameC = TextEditingController(text: me.name);
+    final bioC = TextEditingController(text: me.bio);
+    final photoC = TextEditingController(text: me.photoUrl);
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: card,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+            24, 24, 24, MediaQuery.of(ctx).viewInsets.bottom + 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Edit profile',
+                style: TextStyle(
+                    fontSize: 21,
+                    fontWeight: FontWeight.w800,
+                    color: textMain)),
+            const SizedBox(height: 18),
+            TextField(
+                controller: nameC,
+                style: const TextStyle(color: textMain),
+                decoration: inputDeco('Full name', CupertinoIcons.person)),
+            const SizedBox(height: 12),
+            TextField(
+                controller: bioC,
+                style: const TextStyle(color: textMain),
+                decoration: inputDeco('Bio', CupertinoIcons.text_quote)),
+            const SizedBox(height: 12),
+            TextField(
+                controller: photoC,
+                style: const TextStyle(color: textMain),
+                decoration:
+                    inputDeco('Photo URL (optional)', CupertinoIcons.photo)),
+            const SizedBox(height: 20),
+            GradientButton(
+                label: 'Save', onTap: () => Navigator.pop(ctx, true)),
+          ],
+        ),
+      ),
+    );
+    if (ok == true && nameC.text.trim().isNotEmpty) {
+      await db.collection('users').doc(me.uid).update({
+        'name': nameC.text.trim(),
+        'bio': bioC.text.trim(),
+        'photoUrl': photoC.text.trim(),
+      });
+      if (context.mounted) showToast(context, 'Profile update hoyeche');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(22, 18, 22, 28),
+        children: [
+          const Text('Profile',
+              style: TextStyle(
+                  fontSize: 34,
+                  fontWeight: FontWeight.w800,
+                  color: textMain)),
+          const SizedBox(height: 26),
+          Center(child: Avatar(user: me, size: 104)),
+          const SizedBox(height: 16),
+          Center(child: NameWithBadge(user: me, fontSize: 23)),
+          const SizedBox(height: 5),
+          Center(
+              child: Text('@${me.username}',
+                  style: const TextStyle(color: textDim, fontSize: 15))),
+          if (me.bio.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Center(
+                child: Text(me.bio,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: textMain, height: 1.45))),
+          ],
+          const SizedBox(height: 24),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+                color: card, borderRadius: BorderRadius.circular(22)),
+            child: Row(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                        colors: [purple, Color(0xFFEC4899)]),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(CupertinoIcons.bolt_fill,
+                      color: Colors.white),
+                ),
+                const SizedBox(width: 14),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Level 1',
+                          style: TextStyle(
+                              color: textMain,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 16)),
+                      SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.all(Radius.circular(8)),
+                        child: LinearProgressIndicator(
+                          value: 0.12,
+                          minHeight: 7,
+                          backgroundColor: card2,
+                          color: purple,
+                        ),
+                      ),
+                      SizedBox(height: 5),
+                      Text('120 / 1000 EXP • chat kore level baraw',
+                          style: TextStyle(color: textDim, fontSize: 12)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          GradientButton(
+              label: 'Edit profile', onTap: () => _edit(context)),
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: () async {
+              final ok = await confirmDialog(
+                  context, 'Log out?', 'Tumi ki sure log out korte chao?',
+                  action: 'Log out', destructive: true);
+              if (ok) {
+                await db.collection('users').doc(me.uid).update({
+                  'online': false,
+                  'lastSeen': FieldValue.serverTimestamp(),
+                });
+                await auth.signOut();
+              }
+            },
+            child: Container(
+              height: 54,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                  color: card, borderRadius: BorderRadius.circular(18)),
+              child: const Text('Log out',
+                  style: TextStyle(
+                      color: Color(0xFFFF6B6B),
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16)),
+            ),
+          ),
+          const SizedBox(height: 22),
+          const Center(
+              child: Text('Lumi Chat v1.0.0',
+                  style: TextStyle(color: textDim, fontSize: 12))),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Admin panel
+// ---------------------------------------------------------------------------
+
+class AdminPage extends StatelessWidget {
+  final AppUser me;
+  const AdminPage({super.key, required this.me});
+
+  static const badges = [
+    'none',
+    'developer',
+    'moderator',
+    'vip',
+    'premium',
+    'verified'
+  ];
+
+  Future<void> _broadcast(BuildContext context) async {
+    final c = TextEditingController();
+    final ok = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (_) => CupertinoAlertDialog(
+        title: const Text('Broadcast'),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: CupertinoTextField(
+              controller: c,
+              placeholder: 'Sob user ke announcement...',
+              maxLines: 3),
+        ),
+        actions: [
+          CupertinoDialogAction(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          CupertinoDialogAction(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Send')),
+        ],
+      ),
+    );
+    if (ok == true && c.text.trim().isNotEmpty) {
+      await db.collection('announcements').doc('latest').set({
+        'text': c.text.trim(),
+        'by': me.uid,
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      if (context.mounted) showToast(context, 'Broadcast pathano hoyeche');
+    }
+  }
+
+  Future<void> _userActions(BuildContext context, AppUser u) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: card,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              NameWithBadge(user: u, fontSize: 19),
+              const SizedBox(height: 4),
+              Text('@${u.username} • ${u.role}${u.banned ? ' • BANNED' : ''}',
+                  style: const TextStyle(color: textDim)),
+              const SizedBox(height: 18),
+              const Text('Badge dao',
+                  style: TextStyle(
+                      color: textMain, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final b in badges)
+                    GestureDetector(
+                      onTap: () async {
+                        await db
+                            .collection('users')
+                            .doc(u.uid)
+                            .update({'badge': b});
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          showToast(context, '${u.name}-er badge: $b');
+                        }
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 13, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: u.badge == b ? purple : card2,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(b,
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 13)),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () async {
+                        await db.collection('users').doc(u.uid).update({
+                          'role': u.isAdmin ? 'user' : 'admin',
+                        });
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                      child: Container(
+                        height: 48,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                            color: card2,
+                            borderRadius: BorderRadius.circular(15)),
+                        child: Text(u.isAdmin ? 'Admin soraw' : 'Admin banaw',
+                            style: const TextStyle(
+                                color: textMain,
+                                fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () async {
+                        await db
+                            .collection('users')
+                            .doc(u.uid)
+                            .update({'banned': !u.banned});
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          showToast(context,
+                              u.banned ? 'Unban kora hoyeche' : 'Ban kora hoyeche');
+                        }
+                      },
+                      child: Container(
+                        height: 48,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                            color: const Color(0xFF3A1626),
+                            borderRadius: BorderRadius.circular(15)),
+                        child: Text(u.banned ? 'Unban' : 'Ban',
+                            style: const TextStyle(
+                                color: Color(0xFFFF6B6B),
+                                fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          PageHeader(
+            title: 'Admin',
+            trailing: GestureDetector(
+              onTap: () => _broadcast(context),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
+                decoration: BoxDecoration(
+                  gradient:
+                      const LinearGradient(colors: [purple, purple2]),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(CupertinoIcons.speaker_2_fill,
+                        color: Colors.white, size: 16),
+                    SizedBox(width: 6),
+                    Text('Broadcast',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: db.collection('users').snapshots(),
+              builder: (context, snap) {
+                if (!snap.hasData) {
+                  return const Center(
+                      child: CircularProgressIndicator(color: purple));
+                }
+                final users = snap.data!.docs.map(AppUser.fromDoc).toList()
+                  ..sort((a, b) => a.name.compareTo(b.name));
+                final online = users.where((u) => u.online).length;
+                final banned = users.where((u) => u.banned).length;
+                return ListView(
+                  padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
+                  children: [
+                    Row(
+                      children: [
+                        _stat('Total user', '${users.length}',
+                            CupertinoIcons.person_2_fill),
+                        const SizedBox(width: 10),
+                        _stat('Online', '$online',
+                            CupertinoIcons.circle_fill),
+                        const SizedBox(width: 10),
+                        _stat('Banned', '$banned', CupertinoIcons.nosign),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    const Text('Sob user',
+                        style: TextStyle(
+                            color: textMain,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 8),
+                    for (final u in users)
+                      ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 5),
+                        leading: Avatar(user: u, size: 48),
+                        title: NameWithBadge(user: u, fontSize: 16),
+                        subtitle: Text(
+                            '@${u.username} • ${u.role}${u.banned ? ' • BANNED' : ''}',
+                            style: TextStyle(
+                                color: u.banned
+                                    ? const Color(0xFFFF6B6B)
+                                    : textDim)),
+                        trailing: const Icon(CupertinoIcons.ellipsis_circle,
+                            color: textDim),
+                        onTap: u.uid == me.uid
+                            ? null
+                            : () => _userActions(context, u),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _stat(String label, String value, IconData icon) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.all(15),
+        decoration: BoxDecoration(
+            color: card, borderRadius: BorderRadius.circular(20)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: purple, size: 20),
+            const SizedBox(height: 9),
+            Text(value,
+                style: const TextStyle(
+                    color: textMain,
+                    fontSize: 23,
+                    fontWeight: FontWeight.w800)),
+            Text(label,
+                style: const TextStyle(color: textDim, fontSize: 12)),
+          ],
+        ),
+      ),
+    );
+  }
+}
