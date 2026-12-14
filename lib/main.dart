@@ -589,15 +589,128 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
           builder: (context, s2) {
             final me = s2.data;
             if (me == null) {
-              return const Scaffold(
-                  body: Center(
-                      child: CircularProgressIndicator(color: purple)));
+              if (s2.connectionState == ConnectionState.waiting) {
+                return const Scaffold(
+                    body: Center(
+                        child: CircularProgressIndicator(color: purple)));
+              }
+              // Signed in but profile doc missing (interrupted signup).
+              return CompleteProfilePage(user: user);
             }
             if (me.banned) return BannedPage(me: me);
             return HomePage(me: me);
           },
         );
       },
+    );
+  }
+}
+
+class CompleteProfilePage extends StatefulWidget {
+  final User user;
+  const CompleteProfilePage({super.key, required this.user});
+  @override
+  State<CompleteProfilePage> createState() => _CompleteProfilePageState();
+}
+
+class _CompleteProfilePageState extends State<CompleteProfilePage> {
+  final nameC = TextEditingController();
+  final userC = TextEditingController();
+  bool busy = false;
+
+  Future<void> _save() async {
+    final name = nameC.text.trim();
+    final username = userC.text.trim().toLowerCase();
+    if (name.isEmpty || username.length < 3) {
+      showToast(context, 'Nam dao, username kompokkhe 3 character',
+          error: true);
+      return;
+    }
+    if (!RegExp(r'^[a-z0-9_.]+$').hasMatch(username)) {
+      showToast(context,
+          'Username-e sudhu choto hater letter, number, _ . hobe',
+          error: true);
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      final taken = await db
+          .collection('users')
+          .where('username', isEqualTo: username)
+          .limit(1)
+          .get();
+      if (taken.docs.isNotEmpty) {
+        throw 'Ei username already neya hoyeche';
+      }
+      final email = widget.user.email ?? '';
+      final isDev =
+          email.toLowerCase() == adminEmail || username == adminUsername;
+      await db.collection('users').doc(widget.user.uid).set({
+        'name': name,
+        'username': username,
+        'email': email,
+        'bio': '',
+        'photoUrl': '',
+        'songTitle': '',
+        'songUrl': '',
+        'badge': isDev ? 'developer' : 'none',
+        'role': isDev ? 'admin' : 'user',
+        'banned': false,
+        'online': true,
+        'lastSeen': FieldValue.serverTimestamp(),
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+    } catch (e) {
+      if (mounted) showToast(context, e.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 40),
+              const Text('Profile complete koro',
+                  style: TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w800,
+                      color: textMain)),
+              const SizedBox(height: 8),
+              const Text('Account toiri hoyeche, ekhon nam ar username dao',
+                  style: TextStyle(color: textDim)),
+              const SizedBox(height: 28),
+              TextField(
+                  controller: nameC,
+                  style: const TextStyle(color: textMain),
+                  decoration: inputDeco('Full name', CupertinoIcons.person)),
+              const SizedBox(height: 16),
+              TextField(
+                  controller: userC,
+                  style: const TextStyle(color: textMain),
+                  decoration: inputDeco('Username', CupertinoIcons.at)),
+              const SizedBox(height: 24),
+              GradientButton(
+                  label: busy ? 'Wait...' : 'Save kore dhuko',
+                  onTap: busy ? () {} : _save),
+              const SizedBox(height: 16),
+              Center(
+                child: TextButton(
+                  onPressed: () => auth.signOut(),
+                  child: const Text('Log out',
+                      style: TextStyle(color: purple)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
