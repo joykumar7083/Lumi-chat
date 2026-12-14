@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:audioplayers/audioplayers.dart';
+import 'package:image_cropper/image_cropper.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
@@ -357,44 +358,141 @@ String lastSeenLabel(AppUser u) {
 }
 
 
-/// Pick an image from the gallery and upload it to R2 via the Worker.
-/// Returns the public URL, or null if the user cancelled.
-/// Throws with a user-friendly message on upload failure.
-Future<String?> pickAndUploadImage() async {
+/// Where a picked image will be used; decides the crop aspect options.
+enum ImageCropKind { post, story, profile, group, chat }
+
+/// Custom 4:5 preset (Instagram portrait post ratio).
+class _CropPreset4x5 implements CropAspectRatioPresetData {
+  const _CropPreset4x5();
+  @override
+  (int, int)? get data => (4, 5);
+  @override
+  String get name => '4:5';
+}
+
+/// Custom 9:16 preset (full-screen story ratio).
+class _CropPreset9x16 implements CropAspectRatioPresetData {
+  const _CropPreset9x16();
+  @override
+  (int, int)? get data => (9, 16);
+  @override
+  String get name => '9:16';
+}
+
+/// Show the native crop editor (uCrop) for the image at [path].
+/// Returns the cropped file path, or null if the user cancelled the crop.
+/// [presets] are the aspect options in the crop menu; [aspectRatio] locks
+/// the crop box to one ratio; [circle] shows a circular crop frame.
+Future<String?> cropImage(
+  String path, {
+  required List<CropAspectRatioPresetData> presets,
+  CropAspectRatioPreset initPreset = CropAspectRatioPreset.original,
+  CropAspectRatio? aspectRatio,
+  bool circle = false,
+  bool lockAspectRatio = true,
+  bool hideBottomControls = false,
+  String title = 'Crop photo',
+  int maxWidth = 1600,
+  int maxHeight = 1600,
+}) async {
+  CroppedFile? cropped;
+  try {
+    cropped = await ImageCropper().cropImage(
+      sourcePath: path,
+      maxWidth: maxWidth,
+      maxHeight: maxHeight,
+      aspectRatio: aspectRatio,
+      compressQuality: 90,
+      uiSettings: [
+        AndroidUiSettings(
+          toolbarTitle: title,
+          toolbarColor: card,
+          toolbarWidgetColor: textMain,
+          backgroundColor: bg,
+          activeControlsWidgetColor: purple,
+          dimmedLayerColor: const Color(0xB30B0E1A),
+          cropFrameColor: purple,
+          cropGridColor: const Color(0x66F4F6FF),
+          initAspectRatio: initPreset,
+          lockAspectRatio: lockAspectRatio,
+          hideBottomControls: hideBottomControls,
+          aspectRatioPresets: presets,
+          cropStyle: circle ? CropStyle.circle : CropStyle.rectangle,
+        ),
+      ],
+    );
+  } catch (_) {
+    throw Exception('Could not open the crop editor. Please try again.');
+  }
+  return cropped?.path;
+}
+
+/// Pick an image from the gallery, crop it for [kind], then upload the
+/// cropped image to R2 via the Worker. Returns the public URL, or null if
+/// the user cancelled the picker or the crop. Throws with a user-friendly
+/// message on upload failure.
+Future<String?> pickAndUploadImage(
+    {ImageCropKind kind = ImageCropKind.chat}) async {
   final picked = await ImagePicker().pickImage(
     source: ImageSource.gallery,
-    imageQuality: 85,
-    maxWidth: 1600,
+    imageQuality: 92,
+    maxWidth: 2048,
   );
   if (picked == null) return null;
-  final bytes = await picked.readAsBytes();
-  var mime = picked.mimeType ?? '';
-  if (!mime.startsWith('image/')) {
-    final name = picked.name.toLowerCase();
-    mime = name.endsWith('.png')
-        ? 'image/png'
-        : name.endsWith('.webp')
-            ? 'image/webp'
-            : name.endsWith('.gif')
-                ? 'image/gif'
-                : 'image/jpeg';
-  }
-  http.Response res;
-  try {
-    res = await http
-        .post(Uri.parse(r2UploadEndpoint),
-            headers: {'content-type': mime}, body: bytes)
-        .timeout(const Duration(seconds: 90));
-  } catch (_) {
-    throw Exception('Photo upload failed. Check your connection and try again.');
-  }
-  if (res.statusCode != 200) {
-    throw Exception('Photo upload failed (${res.statusCode})');
-  }
-  final data = jsonDecode(res.body) as Map<String, dynamic>;
-  final url = (data['url'] ?? '').toString();
-  if (url.isEmpty) throw Exception('Photo upload failed');
-  return url;
+  final croppedPath = switch (kind) {
+    ImageCropKind.post => await cropImage(
+        picked.path,
+        presets: const [
+          CropAspectRatioPreset.square,
+          _CropPreset4x5(),
+          CropAspectRatioPreset.original,
+        ],
+        initPreset: CropAspectRatioPreset.square,
+        title: 'Crop post photo',
+      ),
+    ImageCropKind.story => await cropImage(
+        picked.path,
+        presets: const [_CropPreset9x16()],
+        aspectRatio: CropAspectRatio(ratioX: 9, ratioY: 16),
+        hideBottomControls: true,
+        title: 'Crop story photo',
+        maxWidth: 1080,
+        maxHeight: 1920,
+      ),
+    ImageCropKind.profile => await cropImage(
+        picked.path,
+        presets: const [CropAspectRatioPreset.square],
+        aspectRatio: CropAspectRatio(ratioX: 1, ratioY: 1),
+        circle: true,
+        hideBottomControls: true,
+        title: 'Crop profile photo',
+        maxWidth: 800,
+        maxHeight: 800,
+      ),
+    ImageCropKind.group => await cropImage(
+        picked.path,
+        presets: const [CropAspectRatioPreset.square],
+        aspectRatio: CropAspectRatio(ratioX: 1, ratioY: 1),
+        hideBottomControls: true,
+        title: 'Crop group photo',
+        maxWidth: 800,
+        maxHeight: 800,
+      ),
+    ImageCropKind.chat => await cropImage(
+        picked.path,
+        presets: const [
+          CropAspectRatioPreset.original,
+          CropAspectRatioPreset.square,
+          _CropPreset4x5(),
+        ],
+        initPreset: CropAspectRatioPreset.original,
+        lockAspectRatio: false,
+        title: 'Crop photo',
+      ),
+  };
+  if (croppedPath == null) return null;
+  final bytes = await File(croppedPath).readAsBytes();
+  return uploadBytes(bytes, 'image/jpeg');
 }
 
 class ImageViewerPage extends StatelessWidget {
@@ -1884,7 +1982,7 @@ class ProfilePage extends StatelessWidget {
                   child: OutlinedButton.icon(
                     onPressed: () async {
                       try {
-                        final url = await pickAndUploadImage();
+                        final url = await pickAndUploadImage(kind: ImageCropKind.profile);
                         if (url != null) {
                           photoC.text = url;
                           setSheet(() {});
