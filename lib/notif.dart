@@ -87,8 +87,8 @@ Future<void> showChatNotification(Map<String, dynamic> data) async {
         importance: Importance.high,
         priority: Priority.high,
         largeIcon: largeIcon,
-        styleInformation: BigTextStyleInformation(body,
-            contentTitle: title, largeIcon: largeIcon),
+        styleInformation:
+            BigTextStyleInformation(body, contentTitle: title),
         actions: const <AndroidNotificationAction>[
           AndroidNotificationAction('like', 'Like',
               showsUserInterface: false),
