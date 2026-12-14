@@ -53,18 +53,26 @@ async function notify(request, env) {
         'content-type': 'application/json',
       },
       body: JSON.stringify({
-        message: {
-          token,
-          notification: {
-            title: String(title || 'Lumi Chat').slice(0, 80),
-            body: String(body || '').slice(0, 200),
-          },
-          data: Object.fromEntries(
+        message: (() => {
+          const data = Object.fromEntries(
             Object.entries(payloadData && typeof payloadData === 'object' ? payloadData : {})
-              .slice(0, 10)
-              .map(([k, v]) => [String(k).slice(0, 40), String(v).slice(0, 200)])),
-          android: { priority: 'high' },
-        },
+              .slice(0, 16)
+              .map(([k, v]) => [String(k).slice(0, 40), String(v).slice(0, 500)]));
+          data.title = String(title || 'Lumi Chat').slice(0, 80);
+          data.body = String(body || '').slice(0, 300);
+          const isChat = data.type === 'chat' || data.type === 'group';
+          // Chat/group: DATA-ONLY high-priority message so the app can
+          // build a Messenger-style notification (avatar + Like/Reply).
+          // Other events keep a system notification payload as fallback.
+          return isChat
+            ? { token, data, android: { priority: 'high', ttl: '3600s' } }
+            : {
+                token,
+                notification: { title: data.title, body: data.body },
+                data,
+                android: { priority: 'high' },
+              };
+        })(),
       }),
     });
   const data = await res.json();
