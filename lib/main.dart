@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +21,8 @@ import 'package:url_launcher/url_launcher.dart';
 /// Developer badge. Change before sharing the app widely.
 const String adminEmail = 'admin@lumichat.app';
 const String adminUsername = 'yuta';
+const int appVersionCode = 4;
+const String appVersionName = '1.3.0';
 
 /// Cloudflare Worker that receives raw image bytes and stores them in the
 /// R2 bucket `lumi-chat-media` (secret key stays server-side, never in app).
@@ -39,9 +43,70 @@ const Color textDim = Color(0xFF9AA3C7);
 FirebaseFirestore get db => FirebaseFirestore.instance;
 FirebaseAuth get auth => FirebaseAuth.instance;
 
+final FlutterLocalNotificationsPlugin localNotifs =
+    FlutterLocalNotificationsPlugin();
+
+@pragma('vm:entry-point')
+Future<void> _bgHandler(RemoteMessage message) async {
+  await Firebase.initializeApp();
+}
+
+Future<void> setupNotifications() async {
+  FirebaseMessaging.onBackgroundMessage(_bgHandler);
+  const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+  await localNotifs.initialize(
+      const InitializationSettings(android: androidInit));
+  await FirebaseMessaging.instance.requestPermission();
+  FirebaseMessaging.onMessage.listen((m) {
+    final n = m.notification;
+    if (n == null) return;
+    localNotifs.show(
+      m.hashCode,
+      n.title ?? 'Lumi Chat',
+      n.body ?? '',
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'lumi_chat_messages',
+          'Messages',
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+      ),
+    );
+  });
+}
+
+Future<void> saveFcmToken(String uid) async {
+  try {
+    final token = await FirebaseMessaging.instance.getToken();
+    if (token != null) {
+      await db.collection('users').doc(uid).update({'fcmToken': token});
+    }
+    FirebaseMessaging.instance.onTokenRefresh.listen((t) {
+      db.collection('users').doc(uid).update({'fcmToken': t});
+    });
+  } catch (_) {}
+}
+
+Future<void> pushNotify(String toUid, String title, String body) async {
+  try {
+    final doc = await db.collection('users').doc(toUid).get();
+    final token = (doc.data()?['fcmToken'] ?? '').toString();
+    if (token.isEmpty) return;
+    await http
+        .post(
+          Uri.parse('$r2UploadEndpoint/notify'),
+          headers: {'content-type': 'application/json'},
+          body: jsonEncode({'token': token, 'title': title, 'body': body}),
+        )
+        .timeout(const Duration(seconds: 10));
+  } catch (_) {}
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
+  await setupNotifications();
   runApp(const LumiApp());
 }
 
@@ -541,6 +606,7 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   String? _presenceUid;
+  bool _updateDismissed = false;
   @override
   void initState() {
     super.initState();
@@ -583,6 +649,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         if (_presenceUid != user.uid) {
           _presenceUid = user.uid;
           _presence(true);
+          saveFcmToken(user.uid);
         }
         return StreamBuilder<AppUser?>(
           stream: userStream(user.uid),
@@ -598,7 +665,39 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
               return CompleteProfilePage(user: user);
             }
             if (me.banned) return BannedPage(me: me);
-            return HomePage(me: me);
+            return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: db.collection('config').doc('app').snapshots(),
+              builder: (context, cs) {
+                final cfg = cs.data?.data() ?? <String, dynamic>{};
+                final maintenance = cfg['maintenance'] == true;
+                if (maintenance && !me.isAdmin) {
+                  return MaintenancePage(
+                      message: (cfg['maintenanceMessage'] ??
+                              'App maintenance cholche, ektu por asho')
+                          .toString());
+                }
+                final latest =
+                    (cfg['latestVersionCode'] as num?)?.toInt() ?? 0;
+                final minV = (cfg['minVersionCode'] as num?)?.toInt() ?? 0;
+                if (latest > appVersionCode) {
+                  final forced =
+                      cfg['forceUpdate'] == true || minV > appVersionCode;
+                  return UpdatePage(
+                    forced: forced,
+                    message: (cfg['updateMessage'] ??
+                            'Notun version esheche, update koro')
+                        .toString(),
+                    url: (cfg['updateUrl'] ?? '').toString(),
+                    onLater: forced
+                        ? null
+                        : () => setState(() => _updateDismissed = true),
+                    dismissed: _updateDismissed,
+                    child: HomePage(me: me),
+                  );
+                }
+                return HomePage(me: me);
+              },
+            );
           },
         );
       },
@@ -709,6 +808,93 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class MaintenancePage extends StatelessWidget {
+  final String message;
+  const MaintenancePage({super.key, required this.message});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(CupertinoIcons.wrench_fill, size: 72, color: purple),
+            const SizedBox(height: 20),
+            const Text('Maintenance',
+                style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                    color: textMain)),
+            const SizedBox(height: 10),
+            Text(message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: textDim, height: 1.5)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class UpdatePage extends StatelessWidget {
+  final bool forced;
+  final String message;
+  final String url;
+  final VoidCallback? onLater;
+  final bool dismissed;
+  final Widget child;
+  const UpdatePage(
+      {super.key,
+      required this.forced,
+      required this.message,
+      required this.url,
+      required this.onLater,
+      required this.dismissed,
+      required this.child});
+  @override
+  Widget build(BuildContext context) {
+    if (!forced && dismissed) return child;
+    return Scaffold(
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(CupertinoIcons.arrow_down_circle_fill,
+                size: 72, color: purple),
+            const SizedBox(height: 20),
+            const Text('Update available',
+                style: TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.w800,
+                    color: textMain)),
+            const SizedBox(height: 10),
+            Text(message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: textDim, height: 1.5)),
+            const SizedBox(height: 24),
+            GradientButton(
+              label: 'Update koro',
+              onTap: () async {
+                if (url.isNotEmpty) {
+                  await launchUrl(Uri.parse(url),
+                      mode: LaunchMode.externalApplication);
+                }
+              },
+            ),
+            if (!forced) ...[
+              const SizedBox(height: 12),
+              TextButton(
+                  onPressed: onLater,
+                  child: const Text('Pore korbo',
+                      style: TextStyle(color: textDim))),
+            ],
+          ]),
         ),
       ),
     );
@@ -1392,6 +1578,8 @@ class _ChatPageState extends State<ChatPage> {
       'unread.${widget.me.uid}': 0,
     }, SetOptions(merge: true));
     await _updateStreak();
+    pushNotify(widget.other.uid, widget.me.name,
+        imageUrl != null ? '📷 Photo pathiyeche' : text);
   }
 
   /// Daily streak: a day counts only when BOTH users messaged that day.
@@ -2671,6 +2859,27 @@ class AdminPage extends StatelessWidget {
                   ),
                 ],
               ),
+              const SizedBox(height: 12),
+              GestureDetector(
+                onTap: () async {
+                  await db.collection('users').doc(u.uid).delete();
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (context.mounted) {
+                    showToast(context, 'User profile delete hoyeche');
+                  }
+                },
+                child: Container(
+                  height: 48,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                      color: const Color(0xFF3A1626),
+                      borderRadius: BorderRadius.circular(15)),
+                  child: const Text('Profile delete koro',
+                      style: TextStyle(
+                          color: Color(0xFFFF6B6B),
+                          fontWeight: FontWeight.w700)),
+                ),
+              ),
             ],
           ),
         ),
@@ -2739,6 +2948,8 @@ class AdminPage extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 18),
+                    _appControl(context),
+                    const SizedBox(height: 18),
                     const Text('Sob user',
                         style: TextStyle(
                             color: textMain,
@@ -2771,6 +2982,130 @@ class AdminPage extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Widget _appControl(BuildContext context) {
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: db.collection('config').doc('app').snapshots(),
+      builder: (context, snap) {
+        final cfg = snap.data?.data() ?? <String, dynamic>{};
+        final maintenance = cfg['maintenance'] == true;
+        final force = cfg['forceUpdate'] == true;
+        Future<void> setCfg(Map<String, dynamic> v) =>
+            db.collection('config').doc('app').set(v, SetOptions(merge: true));
+        Widget row(String label, bool val, ValueChanged<bool> onChanged) {
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                  child: Text(label,
+                      style: const TextStyle(
+                          color: textMain, fontWeight: FontWeight.w600))),
+              CupertinoSwitch(
+                  value: val, onChanged: onChanged, activeTrackColor: purple),
+            ],
+          );
+        }
+
+        return Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+              color: card, borderRadius: BorderRadius.circular(22)),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('App control',
+                  style: TextStyle(
+                      color: textMain,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800)),
+              const SizedBox(height: 4),
+              const Text('Current version: $appVersionName ($appVersionCode)',
+                  style: TextStyle(color: textDim, fontSize: 12)),
+              const SizedBox(height: 14),
+              row('Maintenance mode', maintenance,
+                  (v) => setCfg({'maintenance': v})),
+              const SizedBox(height: 8),
+              row('Force update', force, (v) => setCfg({'forceUpdate': v})),
+              const SizedBox(height: 14),
+              GradientButton(
+                label: 'Update settings',
+                onTap: () => _updateSettings(context, cfg),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _updateSettings(
+      BuildContext context, Map<String, dynamic> cfg) async {
+    final latestC = TextEditingController(
+        text: '${(cfg['latestVersionCode'] as num?)?.toInt() ?? appVersionCode}');
+    final minC = TextEditingController(
+        text: '${(cfg['minVersionCode'] as num?)?.toInt() ?? 0}');
+    final urlC =
+        TextEditingController(text: (cfg['updateUrl'] ?? '').toString());
+    final msgC = TextEditingController(
+        text: (cfg['updateMessage'] ?? 'Notun version esheche, update koro')
+            .toString());
+    final maintC = TextEditingController(
+        text: (cfg['maintenanceMessage'] ??
+                'App maintenance cholche, ektu por asho')
+            .toString());
+    Widget field(String label, TextEditingController c,
+        {TextInputType? type}) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: CupertinoTextField(
+          controller: c,
+          keyboardType: type,
+          placeholder: label,
+          style: const TextStyle(color: textMain),
+          placeholderStyle: const TextStyle(color: textDim),
+          decoration: BoxDecoration(
+              color: card2, borderRadius: BorderRadius.circular(12)),
+          padding: const EdgeInsets.all(12),
+        ),
+      );
+    }
+
+    final ok = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (_) => CupertinoAlertDialog(
+        title: const Text('App update settings'),
+        content: SingleChildScrollView(
+          child: Column(children: [
+            field('Latest version code', latestC,
+                type: TextInputType.number),
+            field('Min version code (force)', minC,
+                type: TextInputType.number),
+            field('Update APK link', urlC),
+            field('Update message', msgC),
+            field('Maintenance message', maintC),
+          ]),
+        ),
+        actions: [
+          CupertinoDialogAction(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          CupertinoDialogAction(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Save')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await db.collection('config').doc('app').set({
+        'latestVersionCode': int.tryParse(latestC.text.trim()) ?? 0,
+        'minVersionCode': int.tryParse(minC.text.trim()) ?? 0,
+        'updateUrl': urlC.text.trim(),
+        'updateMessage': msgC.text.trim(),
+        'maintenanceMessage': maintC.text.trim(),
+      }, SetOptions(merge: true));
+      if (context.mounted) showToast(context, 'Settings save hoyeche');
+    }
   }
 
   Widget _stat(String label, String value, IconData icon) {
