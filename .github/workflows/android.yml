@@ -90,6 +90,11 @@ jobs:
                              r'\1\n    id("com.google.gms.google-services")', s, count=1)
               s = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', s)
               s = re.sub(r'minSdk\s*=\s*\d+', 'minSdk = 23', s)
+              if 'coreLibraryDesugaringEnabled' not in s:
+                  s = s.replace('compileOptions {',
+                                'compileOptions {\n        coreLibraryDesugaringEnabled = true', 1)
+              if 'desugar_jdk_libs' not in s:
+                  s += '\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
               return s
 
           def patch_app_groovy(s):
@@ -98,6 +103,11 @@ jobs:
                              r"\1\n    id 'com.google.gms.google-services'", s, count=1)
               s = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 23', s)
               s = re.sub(r'minSdkVersion\s+\d+', 'minSdkVersion 23', s)
+              if 'coreLibraryDesugaringEnabled' not in s:
+                  s = s.replace('compileOptions {',
+                                'compileOptions {\n        coreLibraryDesugaringEnabled true', 1)
+              if 'desugar_jdk_libs' not in s:
+                  s += "\ndependencies { coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4' }\n"
               return s
 
           ok = patch('android/app/build.gradle.kts', patch_app_kts) or \
