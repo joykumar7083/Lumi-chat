@@ -47,10 +47,11 @@ Future<void> createPostFlow(BuildContext context, AppUser me) async {
   );
   if (choice == null || !context.mounted) return;
   try {
-    showToast(context, 'Uploading post...');
     final isVideo = choice == 'video';
     final url =
-        isVideo ? await pickAndUploadVideo() : await pickAndUploadImage();
+        isVideo
+        ? await pickAndUploadVideo()
+        : await pickAndUploadImage(kind: ImageCropKind.post);
     if (url == null) return;
     await db.collection('posts').add({
       'uid': me.uid,
