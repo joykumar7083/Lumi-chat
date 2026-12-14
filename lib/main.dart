@@ -367,9 +367,9 @@ class BadgePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (label, icon, color) = switch (badge) {
-      'developer' => ('Developer', CupertinoIcons.crown_fill, const Color(0xFFF5C542)),
+      'developer' => ('Developer', Icons.emoji_events, const Color(0xFFF5C542)),
       'moderator' => ('Moderator', CupertinoIcons.shield_fill, const Color(0xFF4F8CFF)),
-      'vip' => ('VIP', CupertinoIcons.diamond_fill, const Color(0xFF2DD4BF)),
+      'vip' => ('VIP', Icons.diamond, const Color(0xFF2DD4BF)),
       'premium' => ('Premium', CupertinoIcons.star_fill, const Color(0xFFA78BFA)),
       'verified' => ('Verified', CupertinoIcons.checkmark_seal_fill, const Color(0xFF38BDF8)),
       _ => ('', CupertinoIcons.circle, Colors.transparent),
