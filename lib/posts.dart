@@ -1,0 +1,1137 @@
+part of 'main.dart';
+
+// ---------------------------------------------------------------------------
+// Instagram-style posts: feed, explore grid, reels, comments, saves.
+// posts/{id} {uid,name,username,photoUrl,badge,type,mediaUrl,caption,
+//             likes[],commentsCount,createdAt}
+// posts/{id}/comments/{cid} {uid,name,photoUrl,text,createdAt}
+// saves/{uid}_{postId} {uid,postId,createdAt}
+// ---------------------------------------------------------------------------
+
+Future<void> createPostFlow(BuildContext context, AppUser me) async {
+  final captionC = TextEditingController();
+  final choice = await showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: card,
+    shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+    builder: (ctx) => Padding(
+      padding: EdgeInsets.fromLTRB(
+          24, 24, 24, MediaQuery.of(ctx).viewInsets.bottom + 24),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('New post',
+            style: TextStyle(
+                fontSize: 21, fontWeight: FontWeight.w800, color: textMain)),
+        const SizedBox(height: 18),
+        TextField(
+            controller: captionC,
+            maxLines: 3,
+            style: const TextStyle(color: textMain),
+            decoration:
+                inputDeco('Write a caption...', CupertinoIcons.text_quote)),
+        const SizedBox(height: 18),
+        Row(children: [
+          Expanded(
+              child: GradientButton(
+                  label: '📷 Photo',
+                  onTap: () => Navigator.pop(ctx, 'photo'))),
+          const SizedBox(width: 10),
+          Expanded(
+              child: GradientButton(
+                  label: '🎬 Video / Reel',
+                  onTap: () => Navigator.pop(ctx, 'video'))),
+        ]),
+      ]),
+    ),
+  );
+  if (choice == null || !context.mounted) return;
+  try {
+    showToast(context, 'Uploading post...');
+    final isVideo = choice == 'video';
+    final url =
+        isVideo ? await pickAndUploadVideo() : await pickAndUploadImage();
+    if (url == null) return;
+    await db.collection('posts').add({
+      'uid': me.uid,
+      'name': me.name,
+      'username': me.username,
+      'photoUrl': me.photoUrl,
+      'badge': me.badge,
+      'type': isVideo ? 'video' : 'image',
+      'mediaUrl': url,
+      'caption': captionC.text.trim(),
+      'likes': <String>[],
+      'commentsCount': 0,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    if (context.mounted) showToast(context, 'Post published 🎉');
+  } catch (e) {
+    if (context.mounted) {
+      showToast(context, e.toString().replaceFirst('Exception: ', ''),
+          error: true);
+    }
+  }
+}
+
+class FeedPage extends StatelessWidget {
+  final AppUser me;
+  const FeedPage({super.key, required this.me});
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(22, 18, 16, 6),
+          child: Row(children: [
+            const Expanded(
+              child: Text('Lumi',
+                  style: TextStyle(
+                      fontSize: 34,
+                      fontWeight: FontWeight.w800,
+                      color: textMain)),
+            ),
+            IconButton(
+              icon: const Icon(CupertinoIcons.play_rectangle_fill,
+                  color: textMain, size: 26),
+              onPressed: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => ReelsPage(me: me))),
+            ),
+            IconButton(
+              icon: const Icon(CupertinoIcons.plus_app,
+                  color: textMain, size: 27),
+              onPressed: () => createPostFlow(context, me),
+            ),
+            NotificationBell(me: me),
+          ]),
+        ),
+        StoryRow(me: me),
+        const ActiveNowRow(),
+        Expanded(
+          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: db.collection('posts').snapshots(),
+            builder: (context, snap) {
+              if (!snap.hasData) {
+                return const Center(
+                    child: CircularProgressIndicator(color: purple));
+              }
+              final docs = [...snap.data!.docs]..sort((a, b) =>
+                  ((b.data()['createdAt'] as Timestamp?)
+                              ?.millisecondsSinceEpoch ??
+                          0)
+                      .compareTo((a.data()['createdAt'] as Timestamp?)
+                              ?.millisecondsSinceEpoch ??
+                          0));
+              if (docs.isEmpty) {
+                return const EmptyState(
+                  icon: CupertinoIcons.photo_on_rectangle,
+                  title: 'No posts yet',
+                  subtitle: 'Tap + to share your first photo or reel.',
+                );
+              }
+              return ListView.builder(
+                padding: const EdgeInsets.only(bottom: 20),
+                itemCount: docs.length,
+                itemBuilder: (context, i) =>
+                    PostCard(me: me, doc: docs[i]),
+              );
+            },
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Online friends row (Instagram "active now" style).
+class ActiveNowRow extends StatelessWidget {
+  const ActiveNowRow({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: db.collection('users').where('online', isEqualTo: true).snapshots(),
+      builder: (context, snap) {
+        final users = (snap.data?.docs ?? [])
+            .map(AppUser.fromDoc)
+            .where((u) => u.uid != auth.currentUser?.uid && !u.banned)
+            .toList();
+        if (users.isEmpty) return const SizedBox.shrink();
+        return SizedBox(
+          height: 76,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+            children: [
+              for (final u in users)
+                Padding(
+                  padding: const EdgeInsets.only(right: 14),
+                  child: Column(children: [
+                    Avatar(user: u, size: 46),
+                    const SizedBox(height: 4),
+                    SizedBox(
+                      width: 56,
+                      child: Text(u.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              color: textDim, fontSize: 10.5)),
+                    ),
+                  ]),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class PostCard extends StatefulWidget {
+  final AppUser me;
+  final QueryDocumentSnapshot<Map<String, dynamic>> doc;
+  const PostCard({super.key, required this.me, required this.doc});
+  @override
+  State<PostCard> createState() => _PostCardState();
+}
+
+class _PostCardState extends State<PostCard> {
+  bool _heartPop = false;
+
+  Future<void> _toggleLike(Map<String, dynamic> d) async {
+    final likes = List<String>.from(d['likes'] ?? const []);
+    final liked = likes.contains(widget.me.uid);
+    try {
+      await widget.doc.reference.update({
+        'likes': liked
+            ? FieldValue.arrayRemove([widget.me.uid])
+            : FieldValue.arrayUnion([widget.me.uid])
+      });
+      if (!liked && d['uid'] != widget.me.uid) {
+        await createNotification(
+          from: widget.me,
+          toUid: d['uid'].toString(),
+          type: 'post_like',
+          text: '${widget.me.name} liked your post',
+          targetId: widget.doc.id,
+        );
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.doc.data();
+    final me = widget.me;
+    final likes = List<String>.from(d['likes'] ?? const []);
+    final liked = likes.contains(me.uid);
+    final isVideo = d['type'] == 'video';
+    final owner = AppUser(
+      uid: (d['uid'] ?? '').toString(),
+      name: (d['name'] ?? 'User').toString(),
+      username: (d['username'] ?? '').toString(),
+      photoUrl: (d['photoUrl'] ?? '').toString(),
+      badge: (d['badge'] ?? 'none').toString(),
+    );
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+      decoration: BoxDecoration(
+          color: card,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: const Color(0xFF232B4D))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        ListTile(
+          leading: Avatar(user: owner, size: 44),
+          title: NameWithBadge(user: owner, fontSize: 15.5),
+          subtitle: Text(
+              '@${owner.username} • ${relativeTime(d['createdAt'] as Timestamp?)}',
+              style: const TextStyle(color: textDim, fontSize: 12)),
+          trailing: d['uid'] == me.uid || me.isAdmin
+              ? IconButton(
+                  icon: const Icon(Icons.more_horiz, color: textDim),
+                  onPressed: () async {
+                    final ok = await confirmDialog(context, 'Delete post?',
+                        'This post will be removed for everyone.',
+                        action: 'Delete', destructive: true);
+                    if (ok) await widget.doc.reference.delete();
+                  },
+                )
+              : null,
+          onTap: owner.uid == me.uid
+              ? null
+              : () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) =>
+                          UserProfilePage(me: me, other: owner))),
+        ),
+        GestureDetector(
+          onDoubleTap: () async {
+            setState(() => _heartPop = true);
+            if (!liked) await _toggleLike(d);
+            Future.delayed(const Duration(milliseconds: 650), () {
+              if (mounted) setState(() => _heartPop = false);
+            });
+          },
+          child: Stack(alignment: Alignment.center, children: [
+            AspectRatio(
+              aspectRatio: isVideo ? 4 / 5 : 1,
+              child: isVideo
+                  ? _InlineVideo(url: (d['mediaUrl'] ?? '').toString())
+                  : Image.network((d['mediaUrl'] ?? '').toString(),
+                      fit: BoxFit.cover, width: double.infinity,
+                      errorBuilder: (_, __, ___) => const Center(
+                          child: Icon(CupertinoIcons.photo,
+                              color: textDim, size: 56))),
+            ),
+            AnimatedScale(
+              scale: _heartPop ? 1.25 : 0,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.elasticOut,
+              child: const Icon(CupertinoIcons.heart_fill,
+                  color: Colors.white, size: 92),
+            ),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+          child: Row(children: [
+            IconButton(
+              icon: Icon(
+                  liked
+                      ? CupertinoIcons.heart_fill
+                      : CupertinoIcons.heart,
+                  color: liked ? const Color(0xFFEC4899) : textMain,
+                  size: 27),
+              onPressed: () => _toggleLike(d),
+            ),
+            IconButton(
+              icon: const Icon(CupertinoIcons.chat_bubble,
+                  color: textMain, size: 25),
+              onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) =>
+                          CommentsPage(me: me, postDoc: widget.doc))),
+            ),
+            IconButton(
+              icon: const Icon(CupertinoIcons.paperplane,
+                  color: textMain, size: 24),
+              onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => ForwardPage(me: me, data: {
+                            'type': isVideo ? 'text' : 'image',
+                            'imageUrl':
+                                isVideo ? '' : (d['mediaUrl'] ?? ''),
+                            'text': isVideo
+                                ? '🎬 Reel: ${d['mediaUrl']}'
+                                : (d['caption'] ?? '').toString(),
+                          }))),
+            ),
+            const Spacer(),
+            StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: db
+                  .collection('saves')
+                  .doc('${me.uid}_${widget.doc.id}')
+                  .snapshots(),
+              builder: (context, ss) {
+                final saved = ss.data?.exists ?? false;
+                return IconButton(
+                  icon: Icon(
+                      saved
+                          ? CupertinoIcons.bookmark_fill
+                          : CupertinoIcons.bookmark,
+                      color: textMain,
+                      size: 25),
+                  onPressed: () async {
+                    final ref = db
+                        .collection('saves')
+                        .doc('${me.uid}_${widget.doc.id}');
+                    if (saved) {
+                      await ref.delete();
+                    } else {
+                      await ref.set({
+                        'uid': me.uid,
+                        'postId': widget.doc.id,
+                        'createdAt': FieldValue.serverTimestamp(),
+                      });
+                      if (context.mounted) {
+                        showToast(context, 'Saved to your collection');
+                      }
+                    }
+                  },
+                );
+              },
+            ),
+          ]),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${likes.length} likes',
+                    style: const TextStyle(
+                        color: textMain, fontWeight: FontWeight.w800)),
+                if ((d['caption'] ?? '').toString().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  RichText(
+                    text: TextSpan(children: [
+                      TextSpan(
+                          text: '${owner.username} ',
+                          style: const TextStyle(
+                              color: textMain,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14)),
+                      TextSpan(
+                          text: d['caption'].toString(),
+                          style: const TextStyle(
+                              color: textMain, fontSize: 14, height: 1.35)),
+                    ]),
+                  ),
+                ],
+                const SizedBox(height: 4),
+                GestureDetector(
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) =>
+                              CommentsPage(me: me, postDoc: widget.doc))),
+                  child: Text(
+                      'View all ${(d['commentsCount'] as num?)?.toInt() ?? 0} comments',
+                      style: const TextStyle(color: textDim, fontSize: 13)),
+                ),
+              ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class _InlineVideo extends StatefulWidget {
+  final String url;
+  const _InlineVideo({required this.url});
+  @override
+  State<_InlineVideo> createState() => _InlineVideoState();
+}
+
+class _InlineVideoState extends State<_InlineVideo> {
+  VideoPlayerController? _c;
+  @override
+  void initState() {
+    super.initState();
+    final c = VideoPlayerController.networkUrl(Uri.parse(widget.url));
+    _c = c;
+    c.initialize().then((_) {
+      if (!mounted) return;
+      c.setLooping(true);
+      c.setVolume(0);
+      c.play();
+      setState(() {});
+    }).catchError((_) {});
+  }
+
+  @override
+  void dispose() {
+    _c?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _c;
+    if (c == null || !c.value.isInitialized) {
+      return const Center(child: CircularProgressIndicator(color: purple));
+    }
+    return GestureDetector(
+      onTap: () =>
+          setState(() => c.value.isPlaying ? c.pause() : c.play()),
+      child: FittedBox(
+        fit: BoxFit.cover,
+        clipBehavior: Clip.hardEdge,
+        child: SizedBox(
+            width: c.value.size.width,
+            height: c.value.size.height,
+            child: VideoPlayer(c)),
+      ),
+    );
+  }
+}
+
+class CommentsPage extends StatefulWidget {
+  final AppUser me;
+  final QueryDocumentSnapshot<Map<String, dynamic>> postDoc;
+  const CommentsPage({super.key, required this.me, required this.postDoc});
+  @override
+  State<CommentsPage> createState() => _CommentsPageState();
+}
+
+class _CommentsPageState extends State<CommentsPage> {
+  final textC = TextEditingController();
+
+  Future<void> _send() async {
+    final text = textC.text.trim();
+    if (text.isEmpty) return;
+    textC.clear();
+    await widget.postDoc.reference.collection('comments').add({
+      'uid': widget.me.uid,
+      'name': widget.me.name,
+      'username': widget.me.username,
+      'photoUrl': widget.me.photoUrl,
+      'text': text,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    await widget.postDoc.reference
+        .update({'commentsCount': FieldValue.increment(1)});
+    final ownerUid = (widget.postDoc.data()['uid'] ?? '').toString();
+    if (ownerUid != widget.me.uid) {
+      await createNotification(
+        from: widget.me,
+        toUid: ownerUid,
+        type: 'comment',
+        text: '${widget.me.name} commented: $text',
+        targetId: widget.postDoc.id,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: bg,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(CupertinoIcons.back, color: textMain),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text('Comments',
+            style: TextStyle(color: textMain, fontWeight: FontWeight.w700)),
+      ),
+      body: Column(children: [
+        Expanded(
+          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: widget.postDoc.reference
+                .collection('comments')
+                .snapshots(),
+            builder: (context, snap) {
+              final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
+                  ((a.data()['createdAt'] as Timestamp?)
+                              ?.millisecondsSinceEpoch ??
+                          0)
+                      .compareTo((b.data()['createdAt'] as Timestamp?)
+                              ?.millisecondsSinceEpoch ??
+                          0));
+              if (docs.isEmpty) {
+                return const EmptyState(
+                    icon: CupertinoIcons.chat_bubble,
+                    title: 'No comments yet',
+                    subtitle: 'Be the first to comment.');
+              }
+              return ListView.builder(
+                padding: const EdgeInsets.all(14),
+                itemCount: docs.length,
+                itemBuilder: (context, i) {
+                  final d = docs[i].data();
+                  final u = AppUser(
+                    uid: (d['uid'] ?? '').toString(),
+                    name: (d['name'] ?? 'User').toString(),
+                    username: (d['username'] ?? '').toString(),
+                    photoUrl: (d['photoUrl'] ?? '').toString(),
+                  );
+                  return ListTile(
+                    leading: Avatar(user: u, size: 42),
+                    title: RichText(
+                      text: TextSpan(children: [
+                        TextSpan(
+                            text: '${u.username} ',
+                            style: const TextStyle(
+                                color: textMain,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14)),
+                        TextSpan(
+                            text: (d['text'] ?? '').toString(),
+                            style: const TextStyle(
+                                color: textMain, fontSize: 14, height: 1.35)),
+                      ]),
+                    ),
+                    subtitle: Text(
+                        relativeTime(d['createdAt'] as Timestamp?),
+                        style:
+                            const TextStyle(color: textDim, fontSize: 11.5)),
+                    trailing: d['uid'] == widget.me.uid || widget.me.isAdmin
+                        ? IconButton(
+                            icon: const Icon(CupertinoIcons.trash,
+                                color: textDim, size: 18),
+                            onPressed: () async {
+                              await docs[i].reference.delete();
+                              await widget.postDoc.reference.update({
+                                'commentsCount': FieldValue.increment(-1)
+                              });
+                            },
+                          )
+                        : null,
+                  );
+                },
+              );
+            },
+          ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
+            child: Row(children: [
+              Avatar(user: widget.me, size: 38),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: textC,
+                  style: const TextStyle(color: textMain),
+                  decoration: InputDecoration(
+                    hintText: 'Add a comment...',
+                    hintStyle: const TextStyle(color: textDim),
+                    filled: true,
+                    fillColor: card,
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 12),
+                    border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(24),
+                        borderSide: BorderSide.none),
+                  ),
+                  onSubmitted: (_) => _send(),
+                ),
+              ),
+              TextButton(
+                onPressed: _send,
+                child: const Text('Post',
+                    style: TextStyle(
+                        color: purple, fontWeight: FontWeight.w800)),
+              ),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Explore: user search on top, posts grid below.
+class ExplorePage extends StatefulWidget {
+  final AppUser me;
+  const ExplorePage({super.key, required this.me});
+  @override
+  State<ExplorePage> createState() => _ExplorePageState();
+}
+
+class _ExplorePageState extends State<ExplorePage> {
+  String query = '';
+  @override
+  Widget build(BuildContext context) {
+    final me = widget.me;
+    return SafeArea(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const PageHeader(title: 'Explore'),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+          child: TextField(
+            onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
+            style: const TextStyle(color: textMain),
+            decoration:
+                inputDeco('Search people', CupertinoIcons.search),
+          ),
+        ),
+        Expanded(
+          child: query.isNotEmpty
+              ? StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                  stream: db.collection('users').snapshots(),
+                  builder: (context, snap) {
+                    final users = (snap.data?.docs ?? [])
+                        .map(AppUser.fromDoc)
+                        .where((u) =>
+                            u.uid != me.uid &&
+                            !u.banned &&
+                            (u.name.toLowerCase().contains(query) ||
+                                u.username.toLowerCase().contains(query)))
+                        .toList();
+                    if (users.isEmpty) {
+                      return const EmptyState(
+                          icon: CupertinoIcons.search,
+                          title: 'No users found');
+                    }
+                    return ListView.builder(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      itemCount: users.length,
+                      itemBuilder: (context, i) => ListTile(
+                        leading: Avatar(user: users[i], size: 52),
+                        title: NameWithBadge(user: users[i], fontSize: 16),
+                        subtitle: Text('@${users[i].username}',
+                            style: const TextStyle(color: textDim)),
+                        trailing: IconButton(
+                          icon: const Icon(CupertinoIcons.chat_bubble_2,
+                              color: purple),
+                          onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) =>
+                                      ChatPage(me: me, other: users[i]))),
+                        ),
+                        onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => UserProfilePage(
+                                    me: me, other: users[i]))),
+                      ),
+                    );
+                  },
+                )
+              : PostGrid(me: me),
+        ),
+      ]),
+    );
+  }
+}
+
+/// 3-column posts grid; [uid] null = all posts (explore).
+class PostGrid extends StatelessWidget {
+  final AppUser me;
+  final String? uid;
+  const PostGrid({super.key, required this.me, this.uid});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: db.collection('posts').snapshots(),
+      builder: (context, snap) {
+        var docs = [...(snap.data?.docs ?? [])];
+        if (uid != null) {
+          docs = docs.where((d) => d.data()['uid'] == uid).toList();
+        }
+        docs.sort((a, b) =>
+            ((b.data()['createdAt'] as Timestamp?)?.millisecondsSinceEpoch ??
+                    0)
+                .compareTo(
+                    (a.data()['createdAt'] as Timestamp?)
+                            ?.millisecondsSinceEpoch ??
+                        0));
+        if (docs.isEmpty) {
+          return const EmptyState(
+              icon: CupertinoIcons.photo_on_rectangle,
+              title: 'No posts yet');
+        }
+        return GridView.builder(
+          padding: const EdgeInsets.all(2),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3, crossAxisSpacing: 2, mainAxisSpacing: 2),
+          itemCount: docs.length,
+          itemBuilder: (context, i) {
+            final d = docs[i].data();
+            final isVideo = d['type'] == 'video';
+            return GestureDetector(
+              onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) =>
+                          PostDetailPage(me: me, doc: docs[i]))),
+              child: Stack(fit: StackFit.expand, children: [
+                isVideo
+                    ? Container(
+                        color: card2,
+                        child: const Icon(
+                            CupertinoIcons.play_rectangle_fill,
+                            color: Colors.white70,
+                            size: 34))
+                    : Image.network((d['mediaUrl'] ?? '').toString(),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                            color: card2,
+                            child: const Icon(CupertinoIcons.photo,
+                                color: textDim))),
+                if (isVideo)
+                  const Positioned(
+                    top: 6,
+                    right: 6,
+                    child: Icon(CupertinoIcons.videocam_fill,
+                        color: Colors.white, size: 16),
+                  ),
+              ]),
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
+class PostDetailPage extends StatelessWidget {
+  final AppUser me;
+  final QueryDocumentSnapshot<Map<String, dynamic>> doc;
+  const PostDetailPage({super.key, required this.me, required this.doc});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: bg,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(CupertinoIcons.back, color: textMain),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text('Post',
+            style: TextStyle(color: textMain, fontWeight: FontWeight.w700)),
+      ),
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: doc.reference.snapshots(),
+        builder: (context, snap) {
+          if (!snap.hasData || !snap.data!.exists) {
+            return const EmptyState(
+                icon: CupertinoIcons.photo, title: 'Post not available');
+          }
+          final live = snap.data!;
+          return ListView(children: [
+            PostCard(
+                me: me,
+                doc: _LivePostDoc(live)),
+          ]);
+        },
+      ),
+    );
+  }
+}
+
+// Adapter so PostCard can render a live document snapshot.
+class _LivePostDoc
+    implements QueryDocumentSnapshot<Map<String, dynamic>> {
+  final DocumentSnapshot<Map<String, dynamic>> _doc;
+  _LivePostDoc(this._doc);
+  @override
+  Map<String, dynamic> data() => _doc.data() ?? <String, dynamic>{};
+  @override
+  String get id => _doc.id;
+  @override
+  DocumentReference<Map<String, dynamic>> get reference => _doc.reference;
+  @override
+  bool get exists => _doc.exists;
+  @override
+  SnapshotMetadata get metadata => _doc.metadata;
+  @override
+  dynamic get(Object field) => _doc.get(field);
+  @override
+  dynamic operator [](Object field) => _doc[field];
+}
+
+/// Reels: vertical paging video feed from video posts.
+class ReelsPage extends StatelessWidget {
+  final AppUser me;
+  const ReelsPage({super.key, required this.me});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: db.collection('posts').snapshots(),
+        builder: (context, snap) {
+          final docs = (snap.data?.docs ?? [])
+              .where((d) => d.data()['type'] == 'video')
+              .toList()
+            ..sort((a, b) =>
+                ((b.data()['createdAt'] as Timestamp?)
+                            ?.millisecondsSinceEpoch ??
+                        0)
+                    .compareTo((a.data()['createdAt'] as Timestamp?)
+                            ?.millisecondsSinceEpoch ??
+                        0));
+          if (docs.isEmpty) {
+            return Stack(children: [
+              const EmptyState(
+                  icon: CupertinoIcons.play_rectangle,
+                  title: 'No reels yet',
+                  subtitle: 'Post a video and it will appear here.'),
+              SafeArea(
+                child: IconButton(
+                  icon:
+                      const Icon(CupertinoIcons.back, color: Colors.white),
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ),
+            ]);
+          }
+          return PageView.builder(
+            scrollDirection: Axis.vertical,
+            itemCount: docs.length,
+            itemBuilder: (context, i) => _ReelItem(me: me, doc: docs[i]),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _ReelItem extends StatelessWidget {
+  final AppUser me;
+  final QueryDocumentSnapshot<Map<String, dynamic>> doc;
+  const _ReelItem({required this.me, required this.doc});
+  @override
+  Widget build(BuildContext context) {
+    final d = doc.data();
+    final likes = List<String>.from(d['likes'] ?? const []);
+    final liked = likes.contains(me.uid);
+    return Stack(fit: StackFit.expand, children: [
+      _InlineVideo(url: (d['mediaUrl'] ?? '').toString()),
+      SafeArea(
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: IconButton(
+            icon: const Icon(CupertinoIcons.back, color: Colors.white),
+            onPressed: () => Navigator.pop(context),
+          ),
+        ),
+      ),
+      Positioned(
+        left: 16,
+        right: 84,
+        bottom: 28,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('@${d['username'] ?? ''}',
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 16)),
+          if ((d['caption'] ?? '').toString().isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(d['caption'].toString(),
+                style: const TextStyle(color: Colors.white, height: 1.35)),
+          ],
+        ]),
+      ),
+      Positioned(
+        right: 14,
+        bottom: 28,
+        child: Column(children: [
+          IconButton(
+            icon: Icon(
+                liked ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+                color: liked ? const Color(0xFFEC4899) : Colors.white,
+                size: 32),
+            onPressed: () async {
+              await doc.reference.update({
+                'likes': liked
+                    ? FieldValue.arrayRemove([me.uid])
+                    : FieldValue.arrayUnion([me.uid])
+              });
+              if (!liked && d['uid'] != me.uid) {
+                await createNotification(
+                  from: me,
+                  toUid: d['uid'].toString(),
+                  type: 'post_like',
+                  text: '${me.name} liked your reel',
+                  targetId: doc.id,
+                );
+              }
+            },
+          ),
+          Text('${likes.length}',
+              style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 14),
+          IconButton(
+            icon: const Icon(CupertinoIcons.chat_bubble,
+                color: Colors.white, size: 30),
+            onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                    builder: (_) => CommentsPage(me: me, postDoc: doc))),
+          ),
+          Text('${(d['commentsCount'] as num?)?.toInt() ?? 0}',
+              style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.w700)),
+        ]),
+      ),
+    ]);
+  }
+}
+
+/// Saved posts page (own profile).
+class SavedPostsPage extends StatelessWidget {
+  final AppUser me;
+  const SavedPostsPage({super.key, required this.me});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: bg,
+        elevation: 0,
+        leading: IconButton(
+          icon: const Icon(CupertinoIcons.back, color: textMain),
+          onPressed: () => Navigator.pop(context),
+        ),
+        title: const Text('Saved',
+            style: TextStyle(color: textMain, fontWeight: FontWeight.w700)),
+      ),
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream:
+            db.collection('saves').where('uid', isEqualTo: me.uid).snapshots(),
+        builder: (context, ss) {
+          final ids = <String>{
+            for (final d in ss.data?.docs ?? [])
+              (d.data()['postId'] ?? '').toString()
+          };
+          if (ids.isEmpty) {
+            return const EmptyState(
+                icon: CupertinoIcons.bookmark,
+                title: 'Nothing saved yet',
+                subtitle: 'Tap the bookmark on a post to save it here.');
+          }
+          return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: db.collection('posts').snapshots(),
+            builder: (context, ps) {
+              final docs = (ps.data?.docs ?? [])
+                  .where((d) => ids.contains(d.id))
+                  .toList();
+              return ListView.builder(
+                padding: const EdgeInsets.only(bottom: 20),
+                itemCount: docs.length,
+                itemBuilder: (context, i) =>
+                    PostCard(me: me, doc: docs[i]),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Story highlights row for a profile (stories marked highlight=true).
+class HighlightsRow extends StatelessWidget {
+  final AppUser me;
+  final String uid;
+  const HighlightsRow({super.key, required this.me, required this.uid});
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: db.collection('stories').where('uid', isEqualTo: uid).snapshots(),
+      builder: (context, snap) {
+        final docs = (snap.data?.docs ?? [])
+            .where((d) => d.data()['highlight'] == true)
+            .toList()
+          ..sort((a, b) =>
+              ((a.data()['createdAt'] as Timestamp?)?.millisecondsSinceEpoch ??
+                      0)
+                  .compareTo((b.data()['createdAt'] as Timestamp?)
+                          ?.millisecondsSinceEpoch ??
+                      0));
+        if (docs.isEmpty) return const SizedBox.shrink();
+        return SizedBox(
+          height: 92,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            children: [
+              for (var i = 0; i < docs.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(right: 16),
+                  child: GestureDetector(
+                    onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => StoryViewerPage(
+                                me: me, stories: docs.sublist(i)))),
+                    child: Column(children: [
+                      Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: purple, width: 2)),
+                        child: CircleAvatar(
+                          radius: 28,
+                          backgroundColor: card2,
+                          backgroundImage:
+                              docs[i].data()['type'] != 'video' &&
+                                      (docs[i].data()['mediaUrl'] ??
+                                              docs[i].data()['imageUrl'] ??
+                                              '')
+                                          .toString()
+                                          .isNotEmpty
+                                  ? NetworkImage((docs[i].data()['mediaUrl'] ??
+                                          docs[i].data()['imageUrl'])
+                                      .toString())
+                                  : null,
+                          child: docs[i].data()['type'] == 'video'
+                              ? const Icon(CupertinoIcons.play_fill,
+                                  color: Colors.white)
+                              : null,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      const Text('Highlight',
+                          style: TextStyle(color: textDim, fontSize: 11)),
+                    ]),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Post count stat (profile).
+class PostCountStat extends StatelessWidget {
+  final String uid;
+  const PostCountStat({super.key, required this.uid});
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: db.collection('posts').where('uid', isEqualTo: uid).snapshots(),
+      builder: (context, snap) => Column(children: [
+        Text('${snap.data?.docs.length ?? 0}',
+            style: const TextStyle(
+                color: textMain, fontSize: 20, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 2),
+        const Text('Posts', style: TextStyle(color: textDim, fontSize: 12.5)),
+      ]),
+    );
+  }
+}
+
+/// Mutual friends label between me and another user.
+class MutualFriendsLabel extends StatelessWidget {
+  final AppUser me;
+  final AppUser other;
+  const MutualFriendsLabel({super.key, required this.me, required this.other});
+  @override
+  Widget build(BuildContext context) {
+    if (me.uid == other.uid) return const SizedBox.shrink();
+    Stream<Set<String>> friendsOf(String uid) => db
+        .collection('friendships')
+        .where('users', arrayContains: uid)
+        .snapshots()
+        .map((snap) => <String>{
+              for (final d in snap.docs)
+                ...(List<String>.from(d.data()['users'] ?? const [])
+                    .where((x) => x != uid)),
+            });
+    return StreamBuilder<Set<String>>(
+      stream: friendsOf(me.uid),
+      builder: (context, a) => StreamBuilder<Set<String>>(
+        stream: friendsOf(other.uid),
+        builder: (context, b) {
+          final mutual =
+              (a.data ?? const <String>{}).intersection(b.data ?? const {});
+          if (mutual.isEmpty) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+                '${mutual.length} mutual friend${mutual.length == 1 ? '' : 's'}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: textDim, fontSize: 13)),
+          );
+        },
+      ),
+    );
+  }
+}
