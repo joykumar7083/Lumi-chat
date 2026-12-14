@@ -18,6 +18,7 @@ import 'package:record/record.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 part 'features.dart';
+part 'chat.dart';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -434,94 +435,40 @@ Future<bool> confirmDialog(BuildContext context, String title, String body,
 // Badge + avatar widgets
 // ---------------------------------------------------------------------------
 
-class BadgePill extends StatefulWidget {
+class BadgePill extends StatelessWidget {
   final String badge;
   const BadgePill({super.key, required this.badge});
 
   @override
-  State<BadgePill> createState() => _BadgePillState();
-}
-
-class _BadgePillState extends State<BadgePill>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 2),
-  )..repeat();
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final (icon, colors) = switch (widget.badge) {
-      'developer' => (
-          Icons.code_rounded,
-          const [Color(0xFFFFE08A), Color(0xFFF5C542), Color(0xFFB7791F)]
-        ),
-      'moderator' => (
-          CupertinoIcons.shield_fill,
-          const [Color(0xFF93C5FD), Color(0xFF4F8CFF), Color(0xFF1E40AF)]
-        ),
-      'vip' => (
-          Icons.diamond,
-          const [Color(0xFF99F6E4), Color(0xFF2DD4BF), Color(0xFF0F766E)]
-        ),
-      'premium' => (
-          CupertinoIcons.star_fill,
-          const [Color(0xFFDDD6FE), Color(0xFFA78BFA), Color(0xFF6D28D9)]
-        ),
-      'verified' => (
-          CupertinoIcons.checkmark_seal_fill,
-          const [Color(0xFFBAE6FD), Color(0xFF38BDF8), Color(0xFF0369A1)]
-        ),
-      _ => (CupertinoIcons.circle, const [Colors.transparent]),
+    final (label, icon, color) = switch (badge) {
+      'developer' => ('Developer', Icons.emoji_events, const Color(0xFFF5C542)),
+      'moderator' => ('Moderator', CupertinoIcons.shield_fill, const Color(0xFF4F8CFF)),
+      'vip' => ('VIP', Icons.diamond, const Color(0xFF2DD4BF)),
+      'premium' => ('Premium', CupertinoIcons.star_fill, const Color(0xFFA78BFA)),
+      'verified' => ('Verified', CupertinoIcons.checkmark_seal_fill, const Color(0xFF38BDF8)),
+      _ => ('', CupertinoIcons.circle, Colors.transparent),
     };
-    if (widget.badge == 'none' || colors.length < 2) {
-      return const SizedBox.shrink();
-    }
-
-    return AnimatedBuilder(
-      animation: _c,
-      builder: (context, _) {
-        final t = _c.value;
-        // Triangle wave 0 -> 1 -> 0 for a smooth pulsing glow.
-        final glow = t < 0.5 ? t * 2 : (1 - t) * 2;
-        return Container(
-          width: 26,
-          height: 26,
-          padding: const EdgeInsets.all(1.6),
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: SweepGradient(
-              colors: [...colors, colors.first],
-              transform: GradientRotation(t * 2 * 3.14159),
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: colors[1].withValues(alpha: 0.25 + 0.45 * glow),
-                blurRadius: 6 + 6 * glow,
-                spreadRadius: 0.5,
-              ),
-            ],
-          ),
-          child: Container(
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(
-              shape: BoxShape.circle,
-              color: Color(0xFF05070D),
-            ),
-            child: ShaderMask(
-              shaderCallback: (rect) =>
-                  LinearGradient(colors: colors).createShader(rect),
-              child: Icon(icon, size: 14, color: Colors.white),
-            ),
-          ),
-        );
-      },
+    if (label.isEmpty) return const SizedBox.shrink();
+    final dark = badge == 'developer' || badge == 'vip';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: [color, color.withValues(alpha: 0.75)]),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12, color: dark ? Colors.black87 : Colors.white),
+          const SizedBox(width: 4),
+          Text(label,
+              style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: dark ? Colors.black87 : Colors.white)),
+        ],
+      ),
     );
   }
 }
@@ -1687,161 +1634,97 @@ class _ChatListPageState extends State<ChatListPage> {
                   itemCount: docs.length,
                   itemBuilder: (context, i) {
                     final d = docs[i].data();
-                    final seen = List<String>.from(d['seenBy'] ?? const [])
-                        .contains(widget.other.uid);
-                    return MessageBubble(
-                      me: widget.me,
-                      data: d,
-                      docRef: docs[i].reference,
-                      seen: seen,
-                      showSeen: true,
-                      onReply: (data, id) => setState(() {
-                        replyData = data;
-                        replyId = id;
-                      }),
+                    final participants =
+                        List<String>.from(d['participants'] ?? const []);
+                    final otherUid = participants.firstWhere(
+                        (p) => p != me.uid,
+                        orElse: () => '');
+                    if (otherUid.isEmpty) return const SizedBox.shrink();
+                    final unread =
+                        ((d['unread'] as Map?)?[me.uid] ?? 0) as num;
+                    final nickname =
+                        ((d['nicknames'] as Map?)?[me.uid] ?? '').toString();
+                    final theyTyping =
+                        ((d['typing'] as Map?)?[otherUid]) == true;
+                    final streak = effectiveStreak(d);
+                    return StreamBuilder<AppUser?>(
+                      stream: userStream(otherUid),
+                      builder: (context, usnap) {
+                        final other = usnap.data;
+                        if (other == null) {
+                          return const SizedBox(height: 72);
+                        }
+                        return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 6),
+                          leading: Avatar(user: other, size: 54),
+                          title: Row(children: [
+                            Flexible(
+                              child: nickname.isNotEmpty
+                                  ? Text(nickname,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          color: textMain,
+                                          fontSize: 16.5,
+                                          fontWeight: FontWeight.w700))
+                                  : NameWithBadge(
+                                      user: other, fontSize: 16.5),
+                            ),
+                            if (streak > 0) ...[
+                              const SizedBox(width: 6),
+                              Text('🔥 $streak',
+                                  style: const TextStyle(fontSize: 13)),
+                            ],
+                          ]),
+                          subtitle: Text(
+                              theyTyping
+                                  ? 'Typing...'
+                                  : (d['lastMessage'] ?? '').toString(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  color: theyTyping ? purple : textDim,
+                                  fontWeight: unread > 0 || theyTyping
+                                      ? FontWeight.w700
+                                      : FontWeight.w400)),
+                          trailing: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(timeLabel(d['lastTime'] as Timestamp?),
+                                  style: const TextStyle(
+                                      color: textDim, fontSize: 12)),
+                              const SizedBox(height: 5),
+                              if (unread > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                      color: purple,
+                                      borderRadius:
+                                          BorderRadius.circular(12)),
+                                  child: Text('$unread',
+                                      style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700)),
+                                ),
+                            ],
+                          ),
+                          onTap: () => Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) =>
+                                    ChatPage(me: me, other: other)),
+                          ),
+                        );
+                      },
                     );
                   },
                 );
               },
             ),
-          ),
-          if (replyData != null)
-            Container(
-              margin: const EdgeInsets.fromLTRB(14, 4, 14, 0),
-              padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
-              decoration: BoxDecoration(
-                  color: card, borderRadius: BorderRadius.circular(16)),
-              child: Row(children: [
-                const Icon(CupertinoIcons.reply, color: purple, size: 18),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                            'Replying to ${(replyData!['senderName'] ?? (replyData!['senderId'] == widget.me.uid ? widget.me.name : widget.other.name)).toString()}',
-                            style: const TextStyle(
-                                color: purple,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700)),
-                        Text(
-                            (replyData!['text'] ?? '').toString().isNotEmpty
-                                ? replyData!['text'].toString()
-                                : 'Attachment',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: textDim)),
-                      ]),
-                ),
-                IconButton(
-                  icon: const Icon(CupertinoIcons.xmark,
-                      color: textDim, size: 18),
-                  onPressed: () => setState(() {
-                    replyData = null;
-                    replyId = null;
-                  }),
-                ),
-              ]),
-            ),
-          BlockedGate(
-            me: widget.me.uid,
-            other: widget.other.uid,
-            builder: (iBlocked, theyBlocked) {
-              if (iBlocked || theyBlocked) {
-                return SafeArea(
-                  top: false,
-                  child: Container(
-                    margin: const EdgeInsets.fromLTRB(14, 8, 14, 14),
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                        color: card,
-                        borderRadius: BorderRadius.circular(18),
-                        border:
-                            Border.all(color: const Color(0xFF2A3358))),
-                    child: Row(children: [
-                      const Icon(CupertinoIcons.nosign,
-                          color: Color(0xFFFF6B6B), size: 20),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                            iBlocked
-                                ? 'You blocked ${widget.other.name}. Unblock to message.'
-                                : 'You cannot message this user.',
-                            style: const TextStyle(color: textDim)),
-                      ),
-                      if (iBlocked)
-                        TextButton(
-                          onPressed: () =>
-                              unblockUser(widget.me.uid, widget.other.uid),
-                          child: const Text('Unblock',
-                              style: TextStyle(
-                                  color: purple,
-                                  fontWeight: FontWeight.w700)),
-                        ),
-                    ]),
-                  ),
-                );
-              }
-              return SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 6, 12, 10),
-                  child: Row(
-                    children: [
-                      IconButton(
-                        icon: uploadingImage
-                            ? const SizedBox(
-                                width: 22,
-                                height: 22,
-                                child: CircularProgressIndicator(
-                                    color: purple, strokeWidth: 2.5))
-                            : const Icon(CupertinoIcons.photo_fill,
-                                color: purple, size: 26),
-                        onPressed: uploadingImage ? null : _imageTap,
-                      ),
-                      VoiceRecordButton(
-                          onSend: (url, secs) =>
-                              _send(audioUrl: url, durationSec: secs)),
-                      Expanded(
-                        child: TextField(
-                          controller: textC,
-                          onChanged: _onTextChanged,
-                          style: const TextStyle(color: textMain),
-                          minLines: 1,
-                          maxLines: 4,
-                          decoration: InputDecoration(
-                            hintText: 'Type a message...',
-                            hintStyle: const TextStyle(color: textDim),
-                            filled: true,
-                            fillColor: card,
-                            contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 18, vertical: 13),
-                            border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(26),
-                                borderSide: BorderSide.none),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      GestureDetector(
-                        onTap: () => _send(),
-                        child: Container(
-                          width: 48,
-                          height: 48,
-                          decoration: const BoxDecoration(
-                            gradient:
-                                LinearGradient(colors: [purple, purple2]),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(CupertinoIcons.paperplane_fill,
-                              color: Colors.white, size: 21),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            },
           ),
         ],
       ),
