@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "59802941457",
+    "project_id": "lumi-chat-295fc",
+    "storage_bucket": "lumi-chat-295fc.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:59802941457:android:cfc16ae81b801c79f719b0",
+        "android_client_info": {
+          "package_name": "com.yuta.lumichat"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDJWkyVwNPJoUi9mfGY48cuzNl3a5dDM74"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
