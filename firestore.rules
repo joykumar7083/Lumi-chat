@@ -1,0 +1,162 @@
+rules_version = '2';
+// Lumi Chat - strict default-deny rules.
+// Paste in Firebase Console > Firestore Database > Rules, then Publish.
+// Social graph (friendRequests/friendships/follows/closeFriends) uses
+// deterministic doc ids; rules verify id + involved users on every write.
+// NEVER leave the database in test mode: test mode lets ANYONE with the
+// project URL read/write/delete everything for 30 days.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function myDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function isAdmin() { return signedIn() && myDoc().role == 'admin'; }
+    function notBanned() { return signedIn() && myDoc().banned != true; }
+
+    // Profiles: signed-in users can read (needed for search + chat headers).
+    // Only the owner can edit, and never their own badge/role/banned fields.
+    match /users/{uid} {
+      // Own doc always readable (even while banned, so app can show ban screen).
+      allow read: if signedIn()
+        && (request.auth.uid == uid || notBanned());
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.banned == false
+        && (
+          (request.resource.data.role == 'user'
+            && request.resource.data.badge == 'none')
+          ||
+          // Developer bootstrap: username "yuta" gets admin + developer.
+          // Remove this branch after the developer account is created!
+          (request.resource.data.username == 'yuta'
+            && request.resource.data.role == 'admin'
+            && request.resource.data.badge == 'developer')
+        );
+      allow update: if isAdmin()
+        || (notBanned() && request.auth.uid == uid
+            && request.resource.data.badge == resource.data.badge
+            && request.resource.data.role == resource.data.role
+            && request.resource.data.banned == resource.data.banned
+            && request.resource.data.username == resource.data.username);
+      allow delete: if isAdmin();
+    }
+
+    // Conversations + messages: participants only.
+    match /conversations/{cid} {
+      allow read: if notBanned()
+        && (request.auth.uid in resource.data.participants || isAdmin());
+      allow create: if notBanned()
+        && request.auth.uid in request.resource.data.participants
+        && request.resource.data.participants.size() == 2;
+      allow update: if notBanned()
+        && (request.auth.uid in resource.data.participants || isAdmin())
+        && request.resource.data.participants == resource.data.participants;
+      allow delete: if isAdmin();
+
+      match /messages/{mid} {
+        function participants() {
+          return get(/databases/$(database)/documents/conversations/$(cid))
+            .data.participants;
+        }
+        allow read: if notBanned()
+          && (request.auth.uid in participants() || isAdmin());
+        allow create: if notBanned()
+          && request.auth.uid in participants()
+          && request.resource.data.senderId == request.auth.uid;
+        // Seen-tick updates only: text/sender/type can never change.
+        allow update: if notBanned()
+          && request.auth.uid in participants()
+          && request.resource.data.senderId == resource.data.senderId
+          && request.resource.data.text == resource.data.text
+          && request.resource.data.type == resource.data.type;
+        allow delete: if isAdmin();
+      }
+    }
+
+
+    // Friend requests: deterministic id {fromUid}_{toUid}.
+    // Only the two involved users can see / delete a request.
+    match /friendRequests/{rid} {
+      allow read: if notBanned()
+        && (request.auth.uid == resource.data.fromUid
+            || request.auth.uid == resource.data.toUid || isAdmin());
+      allow create: if notBanned()
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid != request.auth.uid
+        && request.resource.data.status == 'pending'
+        && rid == request.resource.data.fromUid + '_'
+                  + request.resource.data.toUid;
+      allow update: if isAdmin();
+      allow delete: if notBanned()
+        && (request.auth.uid == resource.data.fromUid
+            || request.auth.uid == resource.data.toUid || isAdmin());
+    }
+
+    // Friendships: deterministic id = sorted pair. Can only be created by
+    // the user who RECEIVED a pending friend request from the other user,
+    // so nobody can force-add themselves as someone's friend.
+    match /friendships/{fid} {
+      allow read: if notBanned()
+        && (request.auth.uid in resource.data.users || isAdmin());
+      allow create: if notBanned()
+        && request.resource.data.users.size() == 2
+        && request.auth.uid in request.resource.data.users
+        && fid == request.resource.data.users[0] + '_'
+                  + request.resource.data.users[1]
+        && (
+          (exists(/databases/$(database)/documents/friendRequests/$(request.resource.data.users[0] + '_' + request.resource.data.users[1]))
+            && get(/databases/$(database)/documents/friendRequests/$(request.resource.data.users[0] + '_' + request.resource.data.users[1])).data.toUid == request.auth.uid)
+          ||
+          (exists(/databases/$(database)/documents/friendRequests/$(request.resource.data.users[1] + '_' + request.resource.data.users[0]))
+            && get(/databases/$(database)/documents/friendRequests/$(request.resource.data.users[1] + '_' + request.resource.data.users[0])).data.toUid == request.auth.uid)
+        );
+      allow update: if isAdmin();
+      allow delete: if notBanned()
+        && (request.auth.uid in resource.data.users || isAdmin());
+    }
+
+    // Follows: deterministic id {followerUid}_{followingUid}.
+    // Readable by signed-in users (for follower/following counts).
+    match /follows/{fid} {
+      allow read: if notBanned();
+      allow create: if notBanned()
+        && request.resource.data.followerUid == request.auth.uid
+        && request.resource.data.followingUid != request.auth.uid
+        && fid == request.resource.data.followerUid + '_'
+                  + request.resource.data.followingUid;
+      allow update: if isAdmin();
+      allow delete: if notBanned()
+        && (request.auth.uid == resource.data.followerUid || isAdmin());
+    }
+
+    // Close friends: private to the owner. Can only mark actual friends
+    // (pairId must point at a real friendship containing both users).
+    match /closeFriends/{cfid} {
+      allow read: if notBanned()
+        && (request.auth.uid == resource.data.ownerUid || isAdmin());
+      allow create: if notBanned()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.friendUid != request.auth.uid
+        && cfid == request.resource.data.ownerUid + '_'
+                   + request.resource.data.friendUid
+        && exists(/databases/$(database)/documents/friendships/$(request.resource.data.pairId))
+        && request.auth.uid in get(/databases/$(database)/documents/friendships/$(request.resource.data.pairId)).data.users
+        && request.resource.data.friendUid in get(/databases/$(database)/documents/friendships/$(request.resource.data.pairId)).data.users;
+      allow update: if isAdmin();
+      allow delete: if notBanned()
+        && (request.auth.uid == resource.data.ownerUid || isAdmin());
+    }
+
+    // Announcements: everyone signed-in reads, only admin writes.
+    match /announcements/{doc} {
+      allow read: if notBanned();
+      allow write: if isAdmin();
+    }
+
+    // Everything else: denied. No unauthenticated access anywhere.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
