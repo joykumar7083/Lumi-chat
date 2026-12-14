@@ -161,7 +161,6 @@ class _ChatPageState extends State<ChatPage> {
     _markRead();
   }
 
-  @override
   Future<void> _cleanupVanish() async {
     try {
       final snap = await convRef.collection('messages').get();
