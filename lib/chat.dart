@@ -1,0 +1,647 @@
+part of 'main.dart';
+
+// ---------------------------------------------------------------------------
+// Search
+// ---------------------------------------------------------------------------
+
+class SearchPage extends StatefulWidget {
+  final AppUser me;
+  const SearchPage({super.key, required this.me});
+  @override
+  State<SearchPage> createState() => _SearchPageState();
+}
+
+class _SearchPageState extends State<SearchPage> {
+  String query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final me = widget.me;
+    return SafeArea(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const PageHeader(title: 'Search'),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
+            child: TextField(
+              onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
+              style: const TextStyle(color: textMain),
+              decoration: inputDeco('Search by name or username',
+                  CupertinoIcons.search),
+            ),
+          ),
+          Expanded(
+            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: db.collection('users').snapshots(),
+              builder: (context, snap) {
+                if (!snap.hasData) {
+                  return const Center(
+                      child: CircularProgressIndicator(color: purple));
+                }
+                var users = snap.data!.docs
+                    .map(AppUser.fromDoc)
+                    .where((u) => u.uid != me.uid && !u.banned)
+                    .toList();
+                if (query.isNotEmpty) {
+                  users = users
+                      .where((u) =>
+                          u.name.toLowerCase().contains(query) ||
+                          u.username.toLowerCase().contains(query))
+                      .toList();
+                }
+                users.sort((a, b) => a.name.compareTo(b.name));
+                if (users.isEmpty) {
+                  return const EmptyState(
+                    icon: CupertinoIcons.search,
+                    title: 'No users found',
+                    subtitle: 'Try a different name or username.',
+                  );
+                }
+                return ListView.builder(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  itemCount: users.length,
+                  itemBuilder: (context, i) {
+                    final u = users[i];
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      leading: Avatar(user: u, size: 52),
+                      title: NameWithBadge(user: u, fontSize: 16.5),
+                      subtitle: Text('@${u.username}',
+                          style: const TextStyle(color: textDim)),
+                      trailing: IconButton(
+                        icon: const Icon(CupertinoIcons.chat_bubble_2,
+                            color: purple),
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => ChatPage(me: me, other: u)),
+                        ),
+                      ),
+                      onTap: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) =>
+                                UserProfilePage(me: me, other: u)),
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 1-1 chat
+// ---------------------------------------------------------------------------
+
+class ChatPage extends StatefulWidget {
+  final AppUser me;
+  final AppUser other;
+  const ChatPage({super.key, required this.me, required this.other});
+  @override
+  State<ChatPage> createState() => _ChatPageState();
+}
+
+class _ChatPageState extends State<ChatPage> {
+  final textC = TextEditingController();
+  bool uploadingImage = false;
+  Map<String, dynamic>? replyData;
+  String? replyId;
+  Timer? _typingTimer;
+  bool _typing = false;
+  final Set<String> _seenMarked = {};
+
+  DocumentReference<Map<String, dynamic>> get convRef => db
+      .collection('conversations')
+      .doc(convIdFor(widget.me.uid, widget.other.uid));
+
+  @override
+  void initState() {
+    super.initState();
+    _markRead();
+  }
+
+  @override
+  void dispose() {
+    _typingTimer?.cancel();
+    if (_typing) _setTyping(false);
+    textC.dispose();
+    super.dispose();
+  }
+
+  Future<void> _markRead() async {
+    try {
+      await convRef.update({'unread.${widget.me.uid}': 0});
+    } catch (_) {}
+  }
+
+  void _setTyping(bool v) {
+    _typing = v;
+    convRef.update({'typing.${widget.me.uid}': v}).catchError((_) {});
+  }
+
+  void _onTextChanged(String v) {
+    if (v.trim().isNotEmpty && !_typing) _setTyping(true);
+    _typingTimer?.cancel();
+    _typingTimer = Timer(const Duration(seconds: 2), () {
+      if (_typing) _setTyping(false);
+    });
+    if (v.trim().isEmpty && _typing) _setTyping(false);
+  }
+
+  Future<void> _send(
+      {String? imageUrl, String? audioUrl, int durationSec = 0}) async {
+    final text = textC.text.trim();
+    if (text.isEmpty && imageUrl == null && audioUrl == null) return;
+    textC.clear();
+    _typingTimer?.cancel();
+    if (_typing) _setTyping(false);
+    final reply = replyData;
+    final rid = replyId;
+    setState(() {
+      replyData = null;
+      replyId = null;
+    });
+    final type = audioUrl != null
+        ? 'voice'
+        : imageUrl != null
+            ? 'image'
+            : 'text';
+    await convRef.collection('messages').add({
+      'senderId': widget.me.uid,
+      'senderName': widget.me.name,
+      'text': text,
+      'type': type,
+      'imageUrl': imageUrl ?? '',
+      'audioUrl': audioUrl ?? '',
+      'durationSec': durationSec,
+      if (reply != null)
+        'replyTo': {
+          'id': rid ?? '',
+          'text': (reply['text'] ?? '').toString().isNotEmpty
+              ? reply['text'].toString()
+              : reply['type'] == 'image'
+                  ? '📷 Photo'
+                  : '🎤 Voice message',
+          'senderName': (reply['senderName'] ??
+                  (reply['senderId'] == widget.me.uid
+                      ? widget.me.name
+                      : widget.other.name))
+              .toString(),
+        },
+      'seenBy': [widget.me.uid],
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    final preview = type == 'image'
+        ? '📷 Photo'
+        : type == 'voice'
+            ? '🎤 Voice message'
+            : text;
+    await convRef.set({
+      'participants': [widget.me.uid, widget.other.uid],
+      'lastMessage': preview,
+      'lastTime': FieldValue.serverTimestamp(),
+      'unread': {
+        widget.other.uid: FieldValue.increment(1),
+        widget.me.uid: 0,
+      },
+    }, SetOptions(merge: true));
+    await _updateStreak();
+    pushNotify(widget.other.uid, widget.me.name, preview);
+  }
+
+  Future<void> _updateStreak() async {
+    final today = dateKey(DateTime.now());
+    final yesterday =
+        dateKey(DateTime.now().subtract(const Duration(days: 1)));
+    try {
+      await db.runTransaction((tx) async {
+        final snap = await tx.get(convRef);
+        final d = snap.data() ?? <String, dynamic>{};
+        if ((d['streakDate'] ?? '') == today) return;
+        final pendingDate = (d['streakPendingDate'] ?? '').toString();
+        final pending = pendingDate == today
+            ? List<String>.from(d['streakPendingUsers'] ?? const [])
+            : <String>[];
+        if (!pending.contains(widget.me.uid)) pending.add(widget.me.uid);
+        final both = pending.contains(widget.me.uid) &&
+            pending.contains(widget.other.uid);
+        if (both) {
+          final prev = (d['streakDate'] ?? '') == yesterday
+              ? ((d['streakCount'] as num?)?.toInt() ?? 0)
+              : 0;
+          tx.update(convRef, {
+            'streakCount': prev + 1,
+            'streakDate': today,
+            'streakPendingDate': '',
+            'streakPendingUsers': <String>[],
+          });
+        } else {
+          tx.update(convRef, {
+            'streakPendingDate': today,
+            'streakPendingUsers': pending,
+          });
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _imageTap() async {
+    if (uploadingImage) return;
+    setState(() => uploadingImage = true);
+    try {
+      final url = await pickAndUploadImage();
+      if (url != null && mounted) await _send(imageUrl: url);
+    } catch (e) {
+      if (mounted) {
+        showToast(context, e.toString().replaceFirst('Exception: ', ''),
+            error: true);
+      }
+    } finally {
+      if (mounted) setState(() => uploadingImage = false);
+    }
+  }
+
+  Future<void> _setNickname(String current) async {
+    final c = TextEditingController(text: current);
+    final ok = await showCupertinoDialog<bool>(
+      context: context,
+      builder: (_) => CupertinoAlertDialog(
+        title: const Text('Set nickname'),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: CupertinoTextField(
+              controller: c, placeholder: 'Nickname (empty to clear)'),
+        ),
+        actions: [
+          CupertinoDialogAction(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel')),
+          CupertinoDialogAction(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Save')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await convRef.set({
+        'participants': [widget.me.uid, widget.other.uid],
+        'nicknames': {widget.me.uid: c.text.trim()},
+      }, SetOptions(merge: true));
+      if (mounted) showToast(context, 'Nickname saved');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final me = widget.me;
+    return StreamBuilder<AppUser?>(
+      stream: userStream(widget.other.uid),
+      builder: (context, usnap) {
+        final other = usnap.data ?? widget.other;
+        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+          stream: convRef.snapshots(),
+          builder: (context, csnap) {
+            final conv = csnap.data?.data() ?? <String, dynamic>{};
+            final nickname =
+                ((conv['nicknames'] as Map?)?[me.uid] ?? '').toString();
+            final displayName = nickname.isNotEmpty ? nickname : other.name;
+            final theyTyping =
+                ((conv['typing'] as Map?)?[other.uid]) == true;
+            final streak = effectiveStreak(conv);
+            return Scaffold(
+              appBar: AppBar(
+                backgroundColor: card,
+                elevation: 0,
+                leading: IconButton(
+                  icon: const Icon(CupertinoIcons.back, color: textMain),
+                  onPressed: () => Navigator.pop(context),
+                ),
+                titleSpacing: 0,
+                title: GestureDetector(
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) =>
+                            UserProfilePage(me: me, other: other)),
+                  ),
+                  child: Row(children: [
+                    Avatar(user: other, size: 40),
+                    const SizedBox(width: 11),
+                    Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(children: [
+                              Flexible(
+                                child: Text(displayName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: textMain,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700)),
+                              ),
+                              if (streak > 0) ...[
+                                const SizedBox(width: 6),
+                                Text('🔥 $streak',
+                                    style: const TextStyle(fontSize: 13)),
+                              ],
+                            ]),
+                            Text(
+                                theyTyping
+                                    ? 'Typing...'
+                                    : lastSeenLabel(other),
+                                style: TextStyle(
+                                    color: theyTyping ? purple : textDim,
+                                    fontSize: 12,
+                                    fontWeight: theyTyping
+                                        ? FontWeight.w700
+                                        : FontWeight.w400)),
+                          ]),
+                    ),
+                  ]),
+                ),
+                actions: [
+                  StreamBuilder<bool>(
+                    stream: blockedEitherStream(me.uid, other.uid),
+                    builder: (context, bs) {
+                      final iBlocked = bs.data ?? false;
+                      return PopupMenuButton<String>(
+                        icon: const Icon(Icons.more_vert, color: textMain),
+                        color: card2,
+                        onSelected: (v) async {
+                          if (v == 'profile') {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) => UserProfilePage(
+                                      me: me, other: other)),
+                            );
+                          } else if (v == 'nickname') {
+                            _setNickname(nickname);
+                          } else if (v == 'block') {
+                            if (iBlocked) {
+                              await unblockUser(me.uid, other.uid);
+                              if (context.mounted) {
+                                showToast(context, '${other.name} unblocked');
+                              }
+                            } else {
+                              final ok = await confirmDialog(
+                                  context,
+                                  'Block ${other.name}?',
+                                  'They will not be able to message you.',
+                                  action: 'Block',
+                                  destructive: true);
+                              if (ok) {
+                                await blockUser(me.uid, other.uid);
+                                if (context.mounted) {
+                                  showToast(context, '${other.name} blocked');
+                                }
+                              }
+                            }
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(
+                              value: 'profile',
+                              child: Text('View profile',
+                                  style: TextStyle(color: textMain))),
+                          const PopupMenuItem(
+                              value: 'nickname',
+                              child: Text('Set nickname',
+                                  style: TextStyle(color: textMain))),
+                          PopupMenuItem(
+                              value: 'block',
+                              child: Text(iBlocked ? 'Unblock' : 'Block',
+                                  style: const TextStyle(
+                                      color: Color(0xFFFF6B6B)))),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+              body: Column(children: [
+                Expanded(
+                  child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: convRef
+                        .collection('messages')
+                        .orderBy('createdAt', descending: true)
+                        .limit(200)
+                        .snapshots(),
+                    builder: (context, snap) {
+                      if (!snap.hasData) {
+                        return const Center(
+                            child: CircularProgressIndicator(color: purple));
+                      }
+                      final docs = snap.data!.docs.where((d) {
+                        final del = List<String>.from(
+                            d.data()['deletedFor'] ?? const []);
+                        return !del.contains(me.uid);
+                      }).toList();
+                      // Mark incoming messages as seen.
+                      for (final d in docs) {
+                        final data = d.data();
+                        final seenBy =
+                            List<String>.from(data['seenBy'] ?? const []);
+                        if (data['senderId'] == other.uid &&
+                            !seenBy.contains(me.uid) &&
+                            !_seenMarked.contains(d.id)) {
+                          _seenMarked.add(d.id);
+                          d.reference.update({
+                            'seenBy': FieldValue.arrayUnion([me.uid])
+                          }).catchError((_) {});
+                        }
+                      }
+                      if (docs.isEmpty) {
+                        return const EmptyState(
+                          icon: CupertinoIcons.chat_bubble_2,
+                          title: 'No messages yet',
+                          subtitle: 'Say hello to start the conversation.',
+                        );
+                      }
+                      return ListView.builder(
+                        reverse: true,
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                        itemCount: docs.length,
+                        itemBuilder: (context, i) {
+                          final d = docs[i].data();
+                          final seen =
+                              List<String>.from(d['seenBy'] ?? const [])
+                                  .contains(other.uid);
+                          return MessageBubble(
+                            me: me,
+                            data: d,
+                            docRef: docs[i].reference,
+                            seen: seen,
+                            showSeen: true,
+                            onReply: (data, id) => setState(() {
+                              replyData = data;
+                              replyId = id;
+                            }),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ),
+                if (replyData != null)
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(14, 4, 14, 0),
+                    padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+                    decoration: BoxDecoration(
+                        color: card, borderRadius: BorderRadius.circular(16)),
+                    child: Row(children: [
+                      const Icon(CupertinoIcons.reply,
+                          color: purple, size: 18),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                  'Replying to ${(replyData!['senderName'] ?? (replyData!['senderId'] == me.uid ? me.name : other.name)).toString()}',
+                                  style: const TextStyle(
+                                      color: purple,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700)),
+                              Text(
+                                  (replyData!['text'] ?? '')
+                                          .toString()
+                                          .isNotEmpty
+                                      ? replyData!['text'].toString()
+                                      : 'Attachment',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: textDim)),
+                            ]),
+                      ),
+                      IconButton(
+                        icon: const Icon(CupertinoIcons.xmark,
+                            color: textDim, size: 18),
+                        onPressed: () => setState(() {
+                          replyData = null;
+                          replyId = null;
+                        }),
+                      ),
+                    ]),
+                  ),
+                BlockedGate(
+                  me: me.uid,
+                  other: other.uid,
+                  builder: (iBlocked, theyBlocked) {
+                    if (iBlocked || theyBlocked) {
+                      return SafeArea(
+                        top: false,
+                        child: Container(
+                          margin: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                              color: card,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(
+                                  color: const Color(0xFF2A3358))),
+                          child: Row(children: [
+                            const Icon(CupertinoIcons.nosign,
+                                color: Color(0xFFFF6B6B), size: 20),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                  iBlocked
+                                      ? 'You blocked ${other.name}. Unblock to message.'
+                                      : 'You cannot message this user.',
+                                  style: const TextStyle(color: textDim)),
+                            ),
+                            if (iBlocked)
+                              TextButton(
+                                onPressed: () =>
+                                    unblockUser(me.uid, other.uid),
+                                child: const Text('Unblock',
+                                    style: TextStyle(
+                                        color: purple,
+                                        fontWeight: FontWeight.w700)),
+                              ),
+                          ]),
+                        ),
+                      );
+                    }
+                    return SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 6, 12, 10),
+                        child: Row(
+                          children: [
+                            IconButton(
+                              icon: uploadingImage
+                                  ? const SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                          color: purple, strokeWidth: 2.5))
+                                  : const Icon(CupertinoIcons.photo_fill,
+                                      color: purple, size: 26),
+                              onPressed: uploadingImage ? null : _imageTap,
+                            ),
+                            VoiceRecordButton(
+                                onSend: (url, secs) =>
+                                    _send(audioUrl: url, durationSec: secs)),
+                            Expanded(
+                              child: TextField(
+                                controller: textC,
+                                onChanged: _onTextChanged,
+                                style: const TextStyle(color: textMain),
+                                minLines: 1,
+                                maxLines: 4,
+                                decoration: InputDecoration(
+                                  hintText: 'Type a message...',
+                                  hintStyle:
+                                      const TextStyle(color: textDim),
+                                  filled: true,
+                                  fillColor: card,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                      horizontal: 18, vertical: 13),
+                                  border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(26),
+                                      borderSide: BorderSide.none),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            GestureDetector(
+                              onTap: () => _send(),
+                              child: Container(
+                                width: 48,
+                                height: 48,
+                                decoration: const BoxDecoration(
+                                  gradient: LinearGradient(
+                                      colors: [purple, purple2]),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                    CupertinoIcons.paperplane_fill,
+                                    color: Colors.white,
+                                    size: 21),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ]),
+            );
+          },
+        );
+      },
+    );
+  }
+}
