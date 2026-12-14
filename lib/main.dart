@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -6,6 +7,8 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 // ---------------------------------------------------------------------------
@@ -17,10 +20,13 @@ import 'package:url_launcher/url_launcher.dart';
 const String adminEmail = 'admin@lumichat.app';
 const String adminUsername = 'yuta';
 
-/// TODO(Cloudflare R2): set this to your Worker upload endpoint later.
-/// Empty = image upload disabled (graceful toast). When set, the app will
-/// ask for an image URL as a placeholder until real upload is wired.
-const String r2UploadEndpoint = '';
+/// Cloudflare Worker that receives raw image bytes and stores them in the
+/// R2 bucket `lumi-chat-media` (secret key stays server-side, never in app).
+/// POST bytes with content-type image/* -> JSON {url, key}.
+const String r2UploadEndpoint =
+    'https://lumi-upload.serverzenox.workers.dev';
+const String r2PublicBase =
+    'https://pub-6e969b7e65194142ba95b4a1f7cb1f72.r2.dev';
 
 const Color bg = Color(0xFF0B0E1A);
 const Color card = Color(0xFF151A2E);
@@ -227,6 +233,81 @@ String lastSeenLabel(AppUser u) {
   if (u.online) return 'Online';
   if (u.lastSeen == null) return 'Offline';
   return 'Last seen ${timeLabel(u.lastSeen)}';
+}
+
+
+/// Pick an image from the gallery and upload it to R2 via the Worker.
+/// Returns the public URL, or null if the user cancelled.
+/// Throws with a user-friendly message on upload failure.
+Future<String?> pickAndUploadImage() async {
+  final picked = await ImagePicker().pickImage(
+    source: ImageSource.gallery,
+    imageQuality: 85,
+    maxWidth: 1600,
+  );
+  if (picked == null) return null;
+  final bytes = await picked.readAsBytes();
+  var mime = picked.mimeType ?? '';
+  if (!mime.startsWith('image/')) {
+    final name = picked.name.toLowerCase();
+    mime = name.endsWith('.png')
+        ? 'image/png'
+        : name.endsWith('.webp')
+            ? 'image/webp'
+            : name.endsWith('.gif')
+                ? 'image/gif'
+                : 'image/jpeg';
+  }
+  http.Response res;
+  try {
+    res = await http
+        .post(Uri.parse(r2UploadEndpoint),
+            headers: {'content-type': mime}, body: bytes)
+        .timeout(const Duration(seconds: 90));
+  } catch (_) {
+    throw Exception('Photo upload hoy nai, net check kore abar try koro');
+  }
+  if (res.statusCode != 200) {
+    throw Exception('Photo upload fail hoyeche (${res.statusCode})');
+  }
+  final data = jsonDecode(res.body) as Map<String, dynamic>;
+  final url = (data['url'] ?? '').toString();
+  if (url.isEmpty) throw Exception('Photo upload fail hoyeche');
+  return url;
+}
+
+class ImageViewerPage extends StatelessWidget {
+  final String url;
+  const ImageViewerPage({super.key, required this.url});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        elevation: 0,
+      ),
+      body: Center(
+        child: InteractiveViewer(
+          minScale: 0.8,
+          maxScale: 4,
+          child: Image.network(
+            url,
+            fit: BoxFit.contain,
+            loadingBuilder: (_, child, progress) => progress == null
+                ? child
+                : const Padding(
+                    padding: EdgeInsets.all(40),
+                    child: CircularProgressIndicator(color: purple),
+                  ),
+            errorBuilder: (_, __, ___) => const Icon(CupertinoIcons.photo,
+                color: textDim, size: 64),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 void showToast(BuildContext context, String msg, {bool error = false}) {
@@ -1109,6 +1190,7 @@ class ChatPage extends StatefulWidget {
 class _ChatPageState extends State<ChatPage> {
   final textC = TextEditingController();
   Timer? typingTimer;
+  bool uploadingImage = false;
   late final String cid = convIdFor(widget.me.uid, widget.other.uid);
 
   DocumentReference<Map<String, dynamic>> get convRef =>
@@ -1220,35 +1302,23 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _imageTap() async {
-    if (r2UploadEndpoint.isEmpty) {
-      showToast(context, 'Photo upload ekhono setup hoy nai (R2 ashtese)');
-      return;
+    if (uploadingImage) return;
+    String? url;
+    try {
+      // Show spinner only once a photo is actually chosen: pick first via
+      // helper would hide state, so set flag optimistically and clear on
+      // cancel/finish.
+      setState(() => uploadingImage = true);
+      url = await pickAndUploadImage();
+    } catch (e) {
+      if (mounted) {
+        showToast(context, e.toString().replaceFirst('Exception: ', ''),
+            error: true);
+      }
+    } finally {
+      if (mounted) setState(() => uploadingImage = false);
     }
-    // TODO(Cloudflare R2): pick image + POST to r2UploadEndpoint (Worker),
-    // then _send(imageUrl: returnedUrl). Placeholder: paste a URL.
-    final urlC = TextEditingController();
-    final ok = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (_) => CupertinoAlertDialog(
-        title: const Text('Photo pathao'),
-        content: Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: CupertinoTextField(
-              controller: urlC, placeholder: 'Image URL'),
-        ),
-        actions: [
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Send')),
-        ],
-      ),
-    );
-    if (ok == true && urlC.text.trim().isNotEmpty) {
-      await _send(imageUrl: urlC.text.trim());
-    }
+    if (url != null && mounted) await _send(imageUrl: url);
   }
 
   String _lastSeenMark = '';
@@ -1389,16 +1459,39 @@ class _ChatPageState extends State<ChatPage> {
                           children: [
                             if (d['type'] == 'image' &&
                                 (d['imageUrl'] ?? '').toString().isNotEmpty)
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(14),
-                                child: Image.network(
-                                    d['imageUrl'].toString(),
-                                    width: 220,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) => const Icon(
-                                        CupertinoIcons.photo,
-                                        color: textDim,
-                                        size: 48)),
+                              GestureDetector(
+                                onTap: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                      builder: (_) => ImageViewerPage(
+                                          url: d['imageUrl'].toString())),
+                                ),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: Image.network(
+                                      d['imageUrl'].toString(),
+                                      width: 220,
+                                      fit: BoxFit.cover,
+                                      loadingBuilder:
+                                          (_, child, progress) =>
+                                              progress == null
+                                                  ? child
+                                                  : const SizedBox(
+                                                      width: 220,
+                                                      height: 160,
+                                                      child: Center(
+                                                          child:
+                                                              CircularProgressIndicator(
+                                                                  color:
+                                                                      purple)),
+                                                    ),
+                                      errorBuilder: (_, __, ___) =>
+                                          const SizedBox(
+                                              width: 220,
+                                              height: 120,
+                                              child: Icon(CupertinoIcons.photo,
+                                                  color: textDim, size: 48))),
+                                ),
                               ),
                             if ((d['text'] ?? '').toString().isNotEmpty)
                               Text(d['text'].toString(),
@@ -1444,9 +1537,15 @@ class _ChatPageState extends State<ChatPage> {
               child: Row(
                 children: [
                   IconButton(
-                    icon: const Icon(CupertinoIcons.photo_fill,
-                        color: purple, size: 26),
-                    onPressed: _imageTap,
+                    icon: uploadingImage
+                        ? const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                                color: purple, strokeWidth: 2.5))
+                        : const Icon(CupertinoIcons.photo_fill,
+                            color: purple, size: 26),
+                    onPressed: uploadingImage ? null : _imageTap,
                   ),
                   Expanded(
                     child: TextField(
@@ -1512,7 +1611,8 @@ class ProfilePage extends StatelessWidget {
       backgroundColor: card,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      builder: (ctx) => Padding(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
         padding: EdgeInsets.fromLTRB(
             24, 24, 24, MediaQuery.of(ctx).viewInsets.bottom + 24),
         child: Column(
@@ -1537,9 +1637,61 @@ class ProfilePage extends StatelessWidget {
             const SizedBox(height: 12),
             TextField(
                 controller: photoC,
+                onChanged: (_) => setSheet(() {}),
                 style: const TextStyle(color: textMain),
                 decoration:
                     inputDeco('Photo URL (optional)', CupertinoIcons.photo)),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                if (photoC.text.trim().isNotEmpty) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Image.network(photoC.text.trim(),
+                        width: 52,
+                        height: 52,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const Icon(
+                            CupertinoIcons.photo,
+                            color: textDim,
+                            size: 40)),
+                  ),
+                  const SizedBox(width: 12),
+                ],
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      try {
+                        final url = await pickAndUploadImage();
+                        if (url != null) {
+                          photoC.text = url;
+                          setSheet(() {});
+                        }
+                      } catch (e) {
+                        if (ctx.mounted) {
+                          showToast(
+                              ctx,
+                              e
+                                  .toString()
+                                  .replaceFirst('Exception: ', ''),
+                              error: true);
+                        }
+                      }
+                    },
+                    icon: const Icon(CupertinoIcons.photo_fill,
+                        color: purple),
+                    label: const Text('Gallery theke photo nao',
+                        style: TextStyle(color: textMain)),
+                    style: OutlinedButton.styleFrom(
+                      side: const BorderSide(color: purple),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16)),
+                    ),
+                  ),
+                ),
+              ],
+            ),
             const SizedBox(height: 12),
             TextField(
                 controller: songTitleC,
@@ -1556,6 +1708,7 @@ class ProfilePage extends StatelessWidget {
             GradientButton(
                 label: 'Save', onTap: () => Navigator.pop(ctx, true)),
           ],
+        ),
         ),
       ),
     );
