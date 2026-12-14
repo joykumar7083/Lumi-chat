@@ -177,7 +177,7 @@ service cloud.firestore {
       allow update: if notBanned()
         && (request.auth.uid == resource.data.uid
             || request.resource.data.diff(resource.data)
-                 .affectedKeys().hasOnly(['viewers']));
+                 .affectedKeys().hasOnly(['viewers', 'likes']));
       allow delete: if notBanned()
         && (request.auth.uid == resource.data.uid || isAdmin());
     }
@@ -259,6 +259,61 @@ service cloud.firestore {
                   && request.resource.data.get('deleted', false) == true));
         allow delete: if isAdmin();
       }
+    }
+
+    // Notifications: created by the sender for someone else; only the
+    // receiver can read / mark read / delete. Admin full access.
+    match /notifications/{nid} {
+      allow read: if signedIn()
+        && (request.auth.uid == resource.data.toUid || isAdmin());
+      allow create: if notBanned()
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid != request.auth.uid
+        && request.resource.data.read == false;
+      allow update: if signedIn()
+        && (isAdmin()
+            || (request.auth.uid == resource.data.toUid
+                && request.resource.data.diff(resource.data)
+                     .affectedKeys().hasOnly(['read'])));
+      allow delete: if signedIn()
+        && (request.auth.uid == resource.data.toUid || isAdmin());
+    }
+
+    // Posts (feed / explore / reels): signed-in read, owner creates and
+    // deletes, anyone signed-in may like (likes/commentsCount only).
+    match /posts/{pid} {
+      allow read: if notBanned();
+      allow create: if notBanned()
+        && request.resource.data.uid == request.auth.uid;
+      allow update: if notBanned()
+        && (request.auth.uid == resource.data.uid
+            || isAdmin()
+            || request.resource.data.diff(resource.data)
+                 .affectedKeys().hasOnly(['likes', 'commentsCount']));
+      allow delete: if notBanned()
+        && (request.auth.uid == resource.data.uid || isAdmin());
+
+      match /comments/{cid} {
+        allow read: if notBanned();
+        allow create: if notBanned()
+          && request.resource.data.uid == request.auth.uid;
+        allow update: if isAdmin();
+        allow delete: if notBanned()
+          && (request.auth.uid == resource.data.uid || isAdmin());
+      }
+    }
+
+    // Saved posts: deterministic id {uid}_{postId}, private to owner.
+    match /saves/{sid} {
+      allow read: if signedIn()
+        && (request.auth.uid == resource.data.uid || isAdmin());
+      allow create: if notBanned()
+        && request.resource.data.uid == request.auth.uid
+        && sid == request.resource.data.uid + '_'
+                  + request.resource.data.postId;
+      allow update: if isAdmin();
+      allow delete: if signedIn()
+        && (request.auth.uid == resource.data.uid || isAdmin());
     }
 
     // App config: update / maintenance control. Read signed-in, write admin.
