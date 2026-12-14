@@ -64,12 +64,18 @@ service cloud.firestore {
         allow create: if notBanned()
           && request.auth.uid in participants()
           && request.resource.data.senderId == request.auth.uid;
-        // Seen-tick updates only: text/sender/type can never change.
+        // Seen-tick updates only: text/sender/type/imageUrl can never
+        // change (.get with default keeps old messages without the field
+        // updatable for seen ticks).
         allow update: if notBanned()
           && request.auth.uid in participants()
           && request.resource.data.senderId == resource.data.senderId
-          && request.resource.data.text == resource.data.text
-          && request.resource.data.type == resource.data.type;
+          && request.resource.data.get('text', '')
+               == resource.data.get('text', '')
+          && request.resource.data.get('type', 'text')
+               == resource.data.get('type', 'text')
+          && request.resource.data.get('imageUrl', '')
+               == resource.data.get('imageUrl', '');
         allow delete: if isAdmin();
       }
     }
