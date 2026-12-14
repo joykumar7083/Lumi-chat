@@ -1786,7 +1786,9 @@ class StoryRow extends StatelessWidget {
     try {
       final isVideo = choice == 'video';
       final url =
-          isVideo ? await pickAndUploadVideo() : await pickAndUploadImage();
+          isVideo
+          ? await pickAndUploadVideo()
+          : await pickAndUploadImage(kind: ImageCropKind.story);
       if (url == null) return;
       final now = DateTime.now();
       await db.collection('stories').add({
@@ -2238,7 +2240,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
     if (uploadingImage) return;
     setState(() => uploadingImage = true);
     try {
-      final url = await pickAndUploadImage();
+      final url = await pickAndUploadImage(kind: ImageCropKind.chat);
       if (url != null && mounted) await _send(imageUrl: url);
     } catch (e) {
       if (mounted) {
@@ -2551,7 +2553,7 @@ class GroupInfoPage extends StatelessWidget {
 
   Future<void> _changePhoto(BuildContext context) async {
     try {
-      final url = await pickAndUploadImage();
+      final url = await pickAndUploadImage(kind: ImageCropKind.group);
       if (url == null) return;
       await groupRef.update({'photoUrl': url});
       if (context.mounted) showToast(context, 'Group photo updated');
