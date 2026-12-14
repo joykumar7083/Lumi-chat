@@ -1,0 +1,240 @@
+part of 'main.dart';
+
+// Messenger-style notifications: avatar, Like + inline Reply.
+
+@pragma('vm:entry-point')
+Future<void> _bgHandler(RemoteMessage message) async {
+  await Firebase.initializeApp();
+  // Chat/group pushes are data-only (see worker.js): build the rich
+  // Messenger-style notification here, with avatar + Like/Reply actions.
+  if (message.data['type'] == 'chat' || message.data['type'] == 'group') {
+    await initLocalNotifs();
+    await showChatNotification(message.data);
+  }
+}
+
+/// Tap / action handling for local notifications (foreground isolate).
+void _onNotifResponse(NotificationResponse response) {
+  final payload = response.payload;
+  if (payload == null || payload.isEmpty) return;
+  Map<String, dynamic> data;
+  try {
+    data = Map<String, dynamic>.from(jsonDecode(payload) as Map);
+  } catch (_) {
+    return;
+  }
+  if (response.actionId == 'reply' || response.actionId == 'like') {
+    handleNotificationAction(data, response.actionId!, response.input);
+    return;
+  }
+  handleNotificationData(data);
+}
+
+/// Background-isolate action handler (Reply / Like while app is closed).
+@pragma('vm:entry-point')
+Future<void> _onBgNotifResponse(NotificationResponse response) async {
+  await Firebase.initializeApp();
+  final payload = response.payload;
+  if (payload == null || payload.isEmpty) return;
+  try {
+    final data = Map<String, dynamic>.from(jsonDecode(payload) as Map);
+    if (response.actionId == 'reply' || response.actionId == 'like') {
+      await handleNotificationAction(
+          data, response.actionId!, response.input);
+    }
+  } catch (_) {}
+}
+
+Future<void> initLocalNotifs() async {
+  const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+  await localNotifs.initialize(
+    const InitializationSettings(android: androidInit),
+    onDidReceiveNotificationResponse: _onNotifResponse,
+    onDidReceiveBackgroundNotificationResponse: _onBgNotifResponse,
+  );
+}
+
+/// Messenger-style chat notification: sender avatar as large icon,
+/// Like + inline Reply actions.
+Future<void> showChatNotification(Map<String, dynamic> data) async {
+  final title = (data['title'] ?? data['senderName'] ?? 'Lumi Chat').toString();
+  final body = (data['body'] ?? '').toString();
+  final avatarUrl = (data['avatarUrl'] ?? '').toString();
+  ByteArrayAndroidBitmap? largeIcon;
+  if (avatarUrl.startsWith('http')) {
+    try {
+      final r = await http
+          .get(Uri.parse(avatarUrl))
+          .timeout(const Duration(seconds: 5));
+      if (r.statusCode == 200 && r.bodyBytes.isNotEmpty) {
+        largeIcon = ByteArrayAndroidBitmap(r.bodyBytes);
+      }
+    } catch (_) {}
+  }
+  final id = ((data['convId'] ?? data['groupId'] ?? title).toString())
+      .hashCode
+      .abs() %
+      100000;
+  await localNotifs.show(
+    id,
+    title,
+    body,
+    NotificationDetails(
+      android: AndroidNotificationDetails(
+        'lumi_chat_messages',
+        'Messages',
+        channelDescription: 'Chat message notifications',
+        importance: Importance.high,
+        priority: Priority.high,
+        largeIcon: largeIcon,
+        styleInformation: BigTextStyleInformation(body,
+            contentTitle: title, largeIcon: largeIcon),
+        actions: const <AndroidNotificationAction>[
+          AndroidNotificationAction('like', 'Like',
+              showsUserInterface: false),
+          AndroidNotificationAction('reply', 'Reply',
+              showsUserInterface: false,
+              inputs: <AndroidNotificationActionInput>[
+                AndroidNotificationActionInput(label: 'Reply...'),
+              ]),
+        ],
+      ),
+    ),
+    payload: jsonEncode(data),
+  );
+}
+
+/// Handle inline Reply / Like from a chat notification. Works in the
+/// background isolate too (Firebase already initialised by caller).
+Future<void> handleNotificationAction(
+    Map<String, dynamic> data, String actionId, String? input) async {
+  try {
+    final meUid = auth.currentUser?.uid;
+    if (meUid == null) return;
+    final meDoc = await db.collection('users').doc(meUid).get();
+    final meName = (meDoc.data()?['name'] ?? 'Me').toString();
+    final mePhoto = (meDoc.data()?['photoUrl'] ?? '').toString();
+    final isGroup = data['type'] == 'group';
+    final groupId = (data['groupId'] ?? '').toString();
+    final otherUid =
+        (data['chatUid'] ?? data['senderUid'] ?? data['fromUid'] ?? '')
+            .toString();
+    final messageId = (data['messageId'] ?? '').toString();
+
+    if (actionId == 'like') {
+      if (messageId.isEmpty) return;
+      final ref = isGroup
+          ? db
+              .collection('groups')
+              .doc(groupId)
+              .collection('groupMessages')
+              .doc(messageId)
+          : db
+              .collection('conversations')
+              .doc((data['convId'] ?? convIdFor(meUid, otherUid)).toString())
+              .collection('messages')
+              .doc(messageId);
+      await ref.update({'reactions.$meUid': '❤️'});
+      return;
+    }
+    // Inline reply
+    final text = (input ?? '').trim();
+    if (text.isEmpty) return;
+    if (isGroup) {
+      if (groupId.isEmpty) return;
+      final gRef = db.collection('groups').doc(groupId);
+      await gRef.collection('groupMessages').add({
+        'senderId': meUid,
+        'senderName': meName,
+        'senderPhoto': mePhoto,
+        'text': text,
+        'type': 'text',
+        'imageUrl': '',
+        'audioUrl': '',
+        'durationSec': 0,
+        'seenBy': [meUid],
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      final g = await gRef.get();
+      final members = List<String>.from(g.data()?['members'] ?? const []);
+      await gRef.update({
+        'lastMessage': '$meName: $text',
+        'lastTime': FieldValue.serverTimestamp(),
+        for (final m in members)
+          if (m != meUid) 'unread.$m': FieldValue.increment(1),
+        'unread.$meUid': 0,
+      });
+    } else {
+      if (otherUid.isEmpty) return;
+      final convRef = db
+          .collection('conversations')
+          .doc((data['convId'] ?? convIdFor(meUid, otherUid)).toString());
+      await convRef.set({
+        'participants': [meUid, otherUid],
+      }, SetOptions(merge: true));
+      await convRef.collection('messages').add({
+        'senderId': meUid,
+        'senderName': meName,
+        'text': text,
+        'type': 'text',
+        'imageUrl': '',
+        'audioUrl': '',
+        'durationSec': 0,
+        'seenBy': [meUid],
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      await convRef.set({
+        'participants': [meUid, otherUid],
+        'lastMessage': text,
+        'lastTime': FieldValue.serverTimestamp(),
+        'unread': {otherUid: FieldValue.increment(1), meUid: 0},
+      }, SetOptions(merge: true));
+      // Notify the other side about the reply.
+      pushNotify(otherUid, meName, text,
+          data: {'type': 'chat', 'chatUid': meUid},
+          avatarUrl: mePhoto,
+          senderUid: meUid,
+          senderName: meName,
+          convId: convRef.id);
+    }
+  } catch (_) {}
+}
+
+Future<void> setupNotifications() async {
+  FirebaseMessaging.onBackgroundMessage(_bgHandler);
+  await initLocalNotifs();
+  FirebaseMessaging.onMessageOpenedApp.listen(
+      (m) => handleNotificationData(m.data));
+  FirebaseMessaging.instance.getInitialMessage().then((m) {
+    if (m != null) {
+      Future.delayed(const Duration(seconds: 1),
+          () => handleNotificationData(m.data));
+    }
+  });
+  await FirebaseMessaging.instance.requestPermission();
+  FirebaseMessaging.onMessage.listen((m) async {
+    if (m.data['type'] == 'chat' || m.data['type'] == 'group') {
+      await showChatNotification(m.data);
+      return;
+    }
+    final n = m.notification;
+    final title = n?.title ?? (m.data['title'] ?? 'Lumi Chat').toString();
+    final body = n?.body ?? (m.data['body'] ?? '').toString();
+    if (body.isEmpty && n == null) return;
+    localNotifs.show(
+      m.hashCode,
+      title,
+      body,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'lumi_chat_messages',
+          'Messages',
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+      ),
+      payload: jsonEncode(m.data),
+    );
+  });
+}
+
