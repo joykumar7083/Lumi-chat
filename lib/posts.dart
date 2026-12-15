@@ -425,12 +425,15 @@ class ActiveNowRow extends StatelessWidget {
   const ActiveNowRow({super.key});
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+    return ValueListenableBuilder<Set<String>>(
+      valueListenable: blockedEitherUids,
+      builder: (context, blocked, _) =>
+          StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: db.collection('users').where('online', isEqualTo: true).snapshots(),
       builder: (context, snap) {
         final users = (snap.data?.docs ?? [])
            .map(AppUser.fromDoc)
-           .where((u) => u.uid != auth.currentUser?.uid && !u.banned && !hiddenFromMe(u.uid))
+           .where((u) => u.uid != auth.currentUser?.uid && !u.banned && !blocked.contains(u.uid))
            .toList();
         if (users.isEmpty) return const SizedBox.shrink();
         return SizedBox(
@@ -460,6 +463,7 @@ class ActiveNowRow extends StatelessWidget {
           ),
         );
       },
+          ),
     );
   }
 }
@@ -1373,14 +1377,24 @@ class SuggestedUsers extends StatelessWidget {
                                     color: textMain,
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w700)),
-                            Text(u.online ? 'Active now' : '@${u.username}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                    color: u.online
-                                        ? const Color(0xFF22C55E)
-                                        : textDim,
-                                    fontSize: 11)),
+                            ValueListenableBuilder<Set<String>>(
+                              valueListenable: blockedEitherUids,
+                              builder: (context, blocked, _) {
+                                final active = u.online &&
+                                    !blocked.contains(u.uid);
+                                return Text(
+                                    active
+                                        ? 'Active now'
+                                        : '@${u.username}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                        color: active
+                                            ? const Color(0xFF22C55E)
+                                            : textDim,
+                                        fontSize: 11));
+                              },
+                            ),
                           ]),
                         ),
                       ),
@@ -1880,13 +1894,14 @@ class HighlightsRow extends StatelessWidget {
 /// Post count stat (profile).
 class PostCountStat extends StatelessWidget {
   final String uid;
-  const PostCountStat({super.key, required this.uid});
+  final int overrideCount;
+  const PostCountStat({super.key, required this.uid, this.overrideCount = -1});
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: db.collection('posts').snapshots(),
       builder: (context, snap) => Column(children: [
-        Text('${(snap.data?.docs ?? []).where((d) => d.data()['uid'] == uid || (d.data()['collabUid'] == uid && d.data()['collabStatus'] == 'accepted')).length}',
+        Text(overrideCount >= 0 ? formatCount(overrideCount) : '${(snap.data?.docs ?? []).where((d) => d.data()['uid'] == uid || (d.data()['collabUid'] == uid && d.data()['collabStatus'] == 'accepted')).length}',
             style: const TextStyle(
                 color: textMain, fontSize: 20, fontWeight: FontWeight.w800)),
         const SizedBox(height: 2),
@@ -1904,6 +1919,18 @@ class MutualFriendsLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (me.uid == other.uid) return const SizedBox.shrink();
+    if (other.isPrivate && !me.isAdmin) {
+      return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: db.collection('follows').doc('${me.uid}_${other.uid}').snapshots(),
+        builder: (context, fs) => (fs.data?.exists ?? false)
+            ? _label()
+            : const SizedBox.shrink(),
+      );
+    }
+    return _label();
+  }
+
+  Widget _label() {
     Stream<Set<String>> friendsOf(String uid) => db
        .collection('friendships')
        .where('users', arrayContains: uid)
