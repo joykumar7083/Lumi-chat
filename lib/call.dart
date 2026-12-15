@@ -14,19 +14,19 @@ const List<Map<String, dynamic>> _iceServers = [
   {'urls': 'stun:stun.l.google.com:19302'},
   {'urls': 'stun:stun1.l.google.com:19302'},
   {
-    'urls': 'turn:openrelay.metered.ca:80',
-    'username': 'openrelayproject',
-    'credential': 'openrelayproject',
+   'urls': 'turn:openrelay.metered.ca:80',
+   'username': 'openrelayproject',
+   'credential': 'openrelayproject',
   },
   {
-    'urls': 'turn:openrelay.metered.ca:443',
-    'username': 'openrelayproject',
-    'credential': 'openrelayproject',
+   'urls': 'turn:openrelay.metered.ca:443',
+   'username': 'openrelayproject',
+   'credential': 'openrelayproject',
   },
   {
-    'urls': 'turns:openrelay.metered.ca:443?transport=tcp',
-    'username': 'openrelayproject',
-    'credential': 'openrelayproject',
+   'urls': 'turns:openrelay.metered.ca:443?transport=tcp',
+   'username': 'openrelayproject',
+   'credential': 'openrelayproject',
   },
 ];
 
@@ -49,44 +49,38 @@ Future<void> startAudioCall(
   }
   try {
     final iBlocked = await db
-        .collection('blockedUsers')
-        .doc('${me.uid}_${other.uid}')
-        .get();
+       .collection('blockedUsers')
+       .doc('${me.uid}_${other.uid}')
+       .get();
     final theyBlocked = await db
-        .collection('blockedUsers')
-        .doc('${other.uid}_${me.uid}')
-        .get();
+       .collection('blockedUsers')
+       .doc('${other.uid}_${me.uid}')
+       .get();
     if (iBlocked.exists || theyBlocked.exists) {
       if (context.mounted) {
         showToast(context, 'You cannot call this user', error: true);
       }
       return;
     }
-    final conv = await db
-        .collection('conversations')
-        .doc(convIdFor(me.uid, other.uid))
-        .get();
-    if (conv.exists) {
+    // Admin is always callable; friends are always callable even if an
+    // old conversation doc still says requestStatus=pending (legacy bug
+    // that blocked old accounts from calling anyone).
+    final friendship = await db
+       .collection('friendships')
+       .doc(convIdFor(me.uid, other.uid))
+       .get();
+    final exempt = me.isAdmin || other.isAdmin || friendship.exists;
+    if (!exempt) {
+      final conv = await db
+         .collection('conversations')
+         .doc(convIdFor(me.uid, other.uid))
+         .get();
       final status =
           (conv.data()?['requestStatus'] ?? 'accepted').toString();
-      if (status == 'pending' || status == 'declined') {
-        if (context.mounted) {
-          showToast(
-              context,
-              'You can call after they accept your message request',
-              error: true);
-        }
-        return;
-      }
-    } else {
-      final friendship = await db
-          .collection('friendships')
-          .doc(convIdFor(me.uid, other.uid))
-          .get();
-      if (!friendship.exists) {
+      if (!conv.exists || status == 'pending' || status == 'declined') {
         if (context.mounted) {
           showToast(context,
-              'Only friends can call. Send a friend request first.',
+             'Only friends can call. Send a friend request first.',
               error: true);
         }
         return;
@@ -94,19 +88,19 @@ Future<void> startAudioCall(
     }
     final callRef = db.collection('calls').doc();
     await callRef.set({
-      'callerId': me.uid,
-      'callerName': me.name,
-      'callerPhoto': me.photoUrl,
-      'calleeId': other.uid,
-      'status': 'ringing',
-      'createdAt': FieldValue.serverTimestamp(),
+     'callerId': me.uid,
+     'callerName': me.name,
+     'callerPhoto': me.photoUrl,
+     'calleeId': other.uid,
+     'status': 'ringing',
+     'createdAt': FieldValue.serverTimestamp(),
     });
     pushNotify(other.uid, me.name, 'Incoming audio call',
         data: {
-          'type': 'call',
-          'callId': callRef.id,
-          'callerId': me.uid,
-          'chatUid': me.uid,
+         'type': 'call',
+         'callId': callRef.id,
+         'callerId': me.uid,
+         'chatUid': me.uid,
         },
         avatarUrl: me.photoUrl,
         senderUid: me.uid,
@@ -144,10 +138,10 @@ class _IncomingCallWatcherState extends State<IncomingCallWatcher> {
   void initState() {
     super.initState();
     _sub = db
-        .collection('calls')
-        .where('calleeId', isEqualTo: widget.me.uid)
-        .snapshots()
-        .listen((snap) {
+       .collection('calls')
+       .where('calleeId', isEqualTo: widget.me.uid)
+       .snapshots()
+       .listen((snap) {
       for (final d in snap.docs) {
         final data = d.data();
         if (data['status'] != 'ringing') continue;
@@ -170,14 +164,14 @@ class _IncomingCallWatcherState extends State<IncomingCallWatcher> {
     // Blocked callers never ring.
     try {
       final blocked = await db
-          .collection('blockedUsers')
-          .doc('${widget.me.uid}_$callerId')
-          .get();
+         .collection('blockedUsers')
+         .doc('${widget.me.uid}_$callerId')
+         .get();
       if (blocked.exists) {
         await db
-            .collection('calls')
-            .doc(callId)
-            .update({'status': 'rejected'});
+           .collection('calls')
+           .doc(callId)
+           .update({'status': 'rejected'});
         return;
       }
       final callerDoc = await db.collection('users').doc(callerId).get();
@@ -222,15 +216,16 @@ class _IncomingCallPageState extends State<IncomingCallPage> {
   @override
   void initState() {
     super.initState();
-    HapticFeedback.heavyImpact();
+    playRingtone();
+    vibratePattern();
     _buzz = Timer.periodic(const Duration(milliseconds: 1500), (_) {
-      HapticFeedback.heavyImpact();
+      vibratePattern();
     });
     _sub = db
-        .collection('calls')
-        .doc(widget.callId)
-        .snapshots()
-        .listen((snap) {
+       .collection('calls')
+       .doc(widget.callId)
+       .snapshots()
+       .listen((snap) {
       final status = (snap.data()?['status'] ?? '').toString();
       if (status != 'ringing' && !_done && mounted) {
         _done = true;
@@ -243,6 +238,7 @@ class _IncomingCallPageState extends State<IncomingCallPage> {
   void dispose() {
     _buzz?.cancel();
     _sub?.cancel();
+    stopRingtone();
     super.dispose();
   }
 
@@ -250,8 +246,8 @@ class _IncomingCallPageState extends State<IncomingCallPage> {
     _done = true;
     try {
       await db.collection('calls').doc(widget.callId).update({
-        'status': 'rejected',
-        'endedAt': FieldValue.serverTimestamp(),
+       'status': 'rejected',
+       'endedAt': FieldValue.serverTimestamp(),
       });
     } catch (_) {}
     if (mounted) Navigator.pop(context);
@@ -390,8 +386,8 @@ class _CallPageState extends State<CallPage> {
   Timer? _ringTimeout;
   String _status = 'Connecting...';
   bool _connected = false;
-  bool _muted = false;
-  bool _speaker = false;
+  bool _muted = prefBool('micMutedDefault', def: false);
+  bool _speaker = prefBool('callSpeakerDefault', def: false);
   bool _finished = false;
   bool _logged = false;
   bool _remoteSet = false;
@@ -409,6 +405,7 @@ class _CallPageState extends State<CallPage> {
   void initState() {
     super.initState();
     _status = widget.isCaller ? 'Calling...' : 'Connecting...';
+    if (widget.isCaller) playRingback();
     _setup();
   }
 
@@ -417,11 +414,11 @@ class _CallPageState extends State<CallPage> {
       // getUserMedia triggers the Android mic permission prompt
       // (RECORD_AUDIO is in the manifest via the workflow patch).
       _localStream = await navigator.mediaDevices
-          .getUserMedia({'audio': true, 'video': false});
+         .getUserMedia({'audio': true, 'video': false});
     } catch (_) {
       if (mounted) {
         showToast(context,
-            'Microphone permission is needed for calls',
+           'Microphone permission is needed for calls',
             error: true);
       }
       await _finish(status: 'ended', logText: null, pop: true);
@@ -429,8 +426,8 @@ class _CallPageState extends State<CallPage> {
     }
     try {
       _pc = await createPeerConnection({
-        'iceServers': _iceServers,
-        'sdpSemantics': 'unified-plan',
+       'iceServers': _iceServers,
+       'sdpSemantics': 'unified-plan',
       });
       for (final track in _localStream!.getAudioTracks()) {
         await _pc!.addTrack(track, _localStream!);
@@ -438,9 +435,9 @@ class _CallPageState extends State<CallPage> {
       _pc!.onIceCandidate = (candidate) {
         if (candidate.candidate == null) return;
         _callRef.collection(_myCandCollection).add({
-          'candidate': candidate.candidate,
-          'sdpMid': candidate.sdpMid,
-          'sdpMLineIndex': candidate.sdpMLineIndex,
+         'candidate': candidate.candidate,
+         'sdpMid': candidate.sdpMid,
+         'sdpMLineIndex': candidate.sdpMLineIndex,
         }).catchError((_) => _callRef);
       };
       _pc!.onConnectionState = (state) {
@@ -457,9 +454,9 @@ class _CallPageState extends State<CallPage> {
 
       // Remote ICE candidates.
       _candSub = _callRef
-          .collection(_theirCandCollection)
-          .snapshots()
-          .listen((snap) async {
+         .collection(_theirCandCollection)
+         .snapshots()
+         .listen((snap) async {
         for (final change in snap.docChanges) {
           if (change.type != DocumentChangeType.added) continue;
           final d = change.doc.data();
@@ -501,20 +498,20 @@ class _CallPageState extends State<CallPage> {
         } else if (status == 'rejected') {
           await _finish(
               status: null,
-              logText: '📞 Audio call • Declined',
+              logText: 'Audio call • Declined',
               pop: true,
               toast: 'Call declined');
         } else if (status == 'ended') {
           await _finish(
               status: null,
               logText: _connected
-                  ? '📞 Audio call • ${callDurationLabel(_seconds)}'
-                  : '📞 Audio call • Ended',
+                  ? 'Audio call • ${callDurationLabel(_seconds)}'
+                  : 'Audio call • Ended',
               pop: true);
         } else if (status == 'missed') {
           await _finish(
               status: null,
-              logText: '📞 Missed audio call',
+              logText: 'Missed audio call',
               pop: true);
         }
       }, onError: (_) {});
@@ -523,13 +520,13 @@ class _CallPageState extends State<CallPage> {
         final offer = await _pc!.createOffer();
         await _pc!.setLocalDescription(offer);
         await _callRef.update({
-          'offer': {'sdp': offer.sdp, 'type': offer.type},
+         'offer': {'sdp': offer.sdp, 'type': offer.type},
         });
         _ringTimeout = Timer(const Duration(seconds: 45), () async {
           if (_finished || _connected) return;
           await _finish(
               status: 'missed',
-              logText: '📞 Missed audio call',
+              logText: 'Missed audio call',
               pop: true,
               toast: 'No answer');
         });
@@ -555,8 +552,8 @@ class _CallPageState extends State<CallPage> {
         final answer = await _pc!.createAnswer();
         await _pc!.setLocalDescription(answer);
         await _callRef.update({
-          'answer': {'sdp': answer.sdp, 'type': answer.type},
-          'status': 'accepted',
+         'answer': {'sdp': answer.sdp, 'type': answer.type},
+         'status': 'accepted',
         });
         _onConnected();
       }
@@ -578,6 +575,7 @@ class _CallPageState extends State<CallPage> {
   }
 
   void _onConnected() {
+    stopRingback();
     if (_connected || _finished) return;
     _ringTimeout?.cancel();
     if (mounted) {
@@ -600,26 +598,26 @@ class _CallPageState extends State<CallPage> {
     _logged = true;
     try {
       final convRef = db
-          .collection('conversations')
-          .doc(convIdFor(widget.me.uid, widget.other.uid));
+         .collection('conversations')
+         .doc(convIdFor(widget.me.uid, widget.other.uid));
       await convRef.set({
-        'participants': [widget.me.uid, widget.other.uid],
+       'participants': [widget.me.uid, widget.other.uid],
       }, SetOptions(merge: true));
       await convRef.collection('messages').add({
-        'senderId': widget.me.uid,
-        'senderName': widget.me.name,
-        'text': text,
-        'type': 'call',
-        'imageUrl': '',
-        'audioUrl': '',
-        'durationSec': _seconds,
-        'seenBy': [widget.me.uid],
-        'createdAt': FieldValue.serverTimestamp(),
+       'senderId': widget.me.uid,
+       'senderName': widget.me.name,
+       'text': text,
+       'type': 'call',
+       'imageUrl': '',
+       'audioUrl': '',
+       'durationSec': _seconds,
+       'seenBy': [widget.me.uid],
+       'createdAt': FieldValue.serverTimestamp(),
       });
       await convRef.set({
-        'participants': [widget.me.uid, widget.other.uid],
-        'lastMessage': text,
-        'lastTime': FieldValue.serverTimestamp(),
+       'participants': [widget.me.uid, widget.other.uid],
+       'lastMessage': text,
+       'lastTime': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
     } catch (_) {}
   }
@@ -632,13 +630,14 @@ class _CallPageState extends State<CallPage> {
   }) async {
     if (_finished) return;
     _finished = true;
+    stopRingback();
     _ringTimeout?.cancel();
     _ticker?.cancel();
     if (status != null) {
       try {
         await _callRef.update({
-          'status': status,
-          'endedAt': FieldValue.serverTimestamp(),
+         'status': status,
+         'endedAt': FieldValue.serverTimestamp(),
         });
       } catch (_) {}
     }
@@ -670,8 +669,8 @@ class _CallPageState extends State<CallPage> {
     await _finish(
       status: 'ended',
       logText: _connected
-          ? '📞 Audio call • ${callDurationLabel(_seconds)}'
-          : '📞 Audio call • Ended',
+          ? 'Audio call • ${callDurationLabel(_seconds)}'
+          : 'Audio call • Ended',
       pop: true,
     );
   }
@@ -729,7 +728,7 @@ class _CallPageState extends State<CallPage> {
                     : _status,
                 style: const TextStyle(color: textDim, fontSize: 16),
               ),
-              if (_muted) ...[
+              if (_muted)...[
                 const SizedBox(height: 8),
                 const Row(
                     mainAxisAlignment: MainAxisAlignment.center,
@@ -790,8 +789,8 @@ Future<void> showCallNotification(Map<String, dynamic> data) async {
   if (avatarUrl.startsWith('http')) {
     try {
       final r = await http
-          .get(Uri.parse(avatarUrl))
-          .timeout(const Duration(seconds: 5));
+         .get(Uri.parse(avatarUrl))
+         .timeout(const Duration(seconds: 5));
       if (r.statusCode == 200 && r.bodyBytes.isNotEmpty) {
         largeIcon = ByteArrayAndroidBitmap(r.bodyBytes);
       }
@@ -800,11 +799,11 @@ Future<void> showCallNotification(Map<String, dynamic> data) async {
   await localNotifs.show(
     777001,
     title,
-    'Incoming audio call',
+   'Incoming audio call',
     NotificationDetails(
       android: AndroidNotificationDetails(
-        'lumi_calls',
-        'Calls',
+       'lumi_calls',
+       'Calls',
         channelDescription: 'Incoming audio call notifications',
         importance: Importance.max,
         priority: Priority.max,
@@ -832,8 +831,8 @@ Future<void> rejectCallFromNotification(
     final callId = (data['callId'] ?? '').toString();
     if (callId.isEmpty) return;
     await db.collection('calls').doc(callId).update({
-      'status': 'rejected',
-      'endedAt': FieldValue.serverTimestamp(),
+     'status': 'rejected',
+     'endedAt': FieldValue.serverTimestamp(),
     });
   } catch (_) {}
 }
