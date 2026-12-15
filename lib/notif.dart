@@ -179,7 +179,7 @@ Future<void> handleNotificationAction(
          .collection('conversations')
          .doc((data['convId'] ?? convIdFor(meUid, otherUid)).toString());
       await convRef.set({
-       'participants': [meUid, otherUid],
+       'participants': sortedPair(meUid, otherUid),
       }, SetOptions(merge: true));
       await convRef.collection('messages').add({
        'senderId': meUid,
@@ -193,7 +193,7 @@ Future<void> handleNotificationAction(
        'createdAt': FieldValue.serverTimestamp(),
       });
       await convRef.set({
-       'participants': [meUid, otherUid],
+       'participants': sortedPair(meUid, otherUid),
        'lastMessage': text,
        'lastTime': FieldValue.serverTimestamp(),
        'unread': {otherUid: FieldValue.increment(1), meUid: 0},
