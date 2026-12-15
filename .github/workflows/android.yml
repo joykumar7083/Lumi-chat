@@ -90,6 +90,10 @@ jobs:
                              r'\1\n    id("com.google.gms.google-services")', s, count=1)
               s = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', s)
               s = re.sub(r'minSdk\s*=\s*\d+', 'minSdk = 23', s)
+              # Build #64 fix: flutter_webrtc + deps need compileSdk 34+.
+              s = re.sub(r'compileSdk\s*=\s*flutter\.compileSdkVersion', 'compileSdk = 35', s)
+              s = re.sub(r'compileSdk\s*=\s*\d+', 'compileSdk = 35', s)
+              s = re.sub(r'targetSdk\s*=\s*flutter\.targetSdkVersion', 'targetSdk = 35', s)
               if 'coreLibraryDesugaringEnabled' not in s:
                   s = s.replace('compileOptions {',
                                 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
@@ -103,6 +107,9 @@ jobs:
                              r"\1\n    id 'com.google.gms.google-services'", s, count=1)
               s = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 23', s)
               s = re.sub(r'minSdkVersion\s+\d+', 'minSdkVersion 23', s)
+              s = re.sub(r'compileSdkVersion\s+flutter\.compileSdkVersion', 'compileSdkVersion 35', s)
+              s = re.sub(r'compileSdkVersion\s+\d+', 'compileSdkVersion 35', s)
+              s = re.sub(r'targetSdkVersion\s+flutter\.targetSdkVersion', 'targetSdkVersion 35', s)
               if 'coreLibraryDesugaringEnabled' not in s:
                   s = s.replace('compileOptions {',
                                 'compileOptions {\n        coreLibraryDesugaringEnabled true', 1)
@@ -123,13 +130,62 @@ jobs:
           assert 'com.google.gms.google-services' in settings, 'settings plugin missing'
           assert 'com.google.gms.google-services' in app, 'app plugin missing'
           assert '23' in app, 'minSdk patch missing'
+          assert '35' in app, 'compileSdk 35 patch missing in app gradle'
+          # --- Root gradle: force compileSdk 35 on ALL plugin modules ---
+          # flutter_webrtc compiles against android-31 by default while its
+          # dependencies require 34+ (build #64 failure). afterEvaluate in
+          # the root project runs after each plugin sets its own value, so
+          # this override wins for every library/app subproject.
+          root_kts = 'android/build.gradle.kts'
+          root_groovy = 'android/build.gradle'
+          override_kts = '''
+          subprojects {
+              afterEvaluate {
+                  extensions.findByType(com.android.build.gradle.LibraryExtension::class.java)?.let {
+                      it.compileSdk = 35
+                  }
+                  extensions.findByType(com.android.build.gradle.AppExtension::class.java)?.let {
+                      it.compileSdk = 35
+                  }
+              }
+          }
+          '''
+          override_groovy = '''
+          subprojects { project ->
+              project.afterEvaluate {
+                  if (project.hasProperty('android')) {
+                      project.android { compileSdkVersion 35 }
+                  }
+              }
+          }
+          '''
+          if os.path.exists(root_kts):
+              rs = open(root_kts).read()
+              if 'compileSdk = 35' not in rs:
+                  open(root_kts, 'w').write(rs + override_kts)
+              assert 'compileSdk = 35' in open(root_kts).read(), 'root kts compileSdk override missing'
+          elif os.path.exists(root_groovy):
+              rs = open(root_groovy).read()
+              if 'compileSdkVersion 35' not in rs:
+                  open(root_groovy, 'w').write(rs + override_groovy)
+              assert 'compileSdkVersion 35' in open(root_groovy).read(), 'root groovy compileSdk override missing'
+          else:
+              sys.exit('root build.gradle(.kts) not found')
+          # Suppress unsupported-compileSdk warnings as errors on older AGP.
+          props = 'android/gradle.properties'
+          if os.path.exists(props):
+              ps = open(props).read()
+              if 'suppressUnsupportedCompileSdk' not in ps:
+                  open(props, 'w').write(ps + '\nandroid.suppressUnsupportedCompileSdk=35\n')
+          print('compileSdk 35 override OK')
           # --- AndroidManifest: permissions + uCrop activity (image_cropper) ---
           manifest = 'android/app/src/main/AndroidManifest.xml'
           ms = open(manifest).read()
           for perm in ['android.permission.RECORD_AUDIO',
                        'android.permission.MODIFY_AUDIO_SETTINGS',
                        'android.permission.WAKE_LOCK',
-                       'android.permission.POST_NOTIFICATIONS']:
+                       'android.permission.POST_NOTIFICATIONS',
+                       'android.permission.REQUEST_INSTALL_PACKAGES']:
               if perm not in ms:
                   ms = ms.replace('<application',
                       '<uses-permission android:name="' + perm + '"/>\n    <application', 1)
@@ -147,9 +203,23 @@ jobs:
           assert 'MODIFY_AUDIO_SETTINGS' in ms, 'manifest MODIFY_AUDIO_SETTINGS patch missing'
           assert 'WAKE_LOCK' in ms, 'manifest WAKE_LOCK patch missing'
           assert 'POST_NOTIFICATIONS' in ms, 'manifest POST_NOTIFICATIONS patch missing'
+          assert 'REQUEST_INSTALL_PACKAGES' in ms, 'manifest REQUEST_INSTALL_PACKAGES patch missing'
           assert 'com.yalantis.ucrop.UCropActivity' in ms, 'manifest UCropActivity patch missing'
           print('gradle patch OK')
           PY
+
+      - name: Validate JSON inputs (google-services + logo)
+        run: |
+          python3 - <<'PY'
+          import json, sys
+          d = json.load(open('google-services.json'))
+          pkg = d['client'][0]['client_info']['android_client_info']['package_name']
+          assert pkg == 'com.yuta.lumichat', f'package mismatch: {pkg}'
+          d2 = json.load(open('android/app/google-services.json'))
+          assert d == d2, 'copied google-services.json differs from repo root'
+          print('google-services.json valid, package', pkg)
+          PY
+          head -c 8 /tmp/logo.png | od -An -tx1 | grep -q '89 50 4e 47' && echo 'logo PNG header OK'
 
       - name: Pub get + analyze
         run: |
@@ -157,7 +227,13 @@ jobs:
           flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Build release APK
-        run: flutter build apk --release
+        run: |
+          flutter build apk --release || {
+            echo 'First build attempt failed - cleaning and retrying once'
+            flutter clean
+            flutter pub get
+            flutter build apk --release
+          }
 
       - uses: actions/upload-artifact@v4
         with:
