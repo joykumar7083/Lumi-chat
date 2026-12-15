@@ -51,9 +51,9 @@ class FriendsPage extends StatelessWidget {
               // Incoming requests
               StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: db
-                    .collection('friendRequests')
-                    .where('toUid', isEqualTo: me.uid)
-                    .snapshots(),
+                   .collection('friendRequests')
+                   .where('toUid', isEqualTo: me.uid)
+                   .snapshots(),
                 builder: (context, snap) {
                   final docs = snap.data?.docs ?? [];
                   if (docs.isEmpty) return const SizedBox.shrink();
@@ -61,7 +61,7 @@ class FriendsPage extends StatelessWidget {
                       ((b.data()['createdAt'] as Timestamp?)
                                   ?.millisecondsSinceEpoch ??
                               0)
-                          .compareTo((a.data()['createdAt'] as Timestamp?)
+                         .compareTo((a.data()['createdAt'] as Timestamp?)
                                   ?.millisecondsSinceEpoch ??
                               0));
                   return Column(
@@ -91,12 +91,12 @@ class FriendsPage extends StatelessWidget {
                                           NameWithBadge(user: u, fontSize: 16),
                                           const SizedBox(height: 2),
                                           Text(
-                                              '@${u.username} • ${relativeTime(d.data()['createdAt'] as Timestamp?)}',
+                                             '@${u.username} • ${relativeTime(d.data()['createdAt'] as Timestamp?)}',
                                               style: const TextStyle(
                                                   color: textDim,
                                                   fontSize: 12.5)),
                                           const Text(
-                                              'sent you a friend request',
+                                             'sent you a friend request',
                                               style: TextStyle(
                                                   color: textDim,
                                                   fontSize: 12.5)),
@@ -112,7 +112,7 @@ class FriendsPage extends StatelessWidget {
                                         await acceptFriendRequest(me, u);
                                         if (context.mounted) {
                                           showToast(context,
-                                              'You are now friends 🎉');
+                                             'You are now friends ');
                                         }
                                       },
                                     ),
@@ -147,9 +147,9 @@ class FriendsPage extends StatelessWidget {
               // Outgoing requests
               StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: db
-                    .collection('friendRequests')
-                    .where('fromUid', isEqualTo: me.uid)
-                    .snapshots(),
+                   .collection('friendRequests')
+                   .where('fromUid', isEqualTo: me.uid)
+                   .snapshots(),
                 builder: (context, snap) {
                   final docs = snap.data?.docs ?? [];
                   if (docs.isEmpty) return const SizedBox.shrink();
@@ -170,20 +170,20 @@ class FriendsPage extends StatelessWidget {
               // Friends + close friends
               StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: db
-                    .collection('friendships')
-                    .where('users', arrayContains: me.uid)
-                    .snapshots(),
+                   .collection('friendships')
+                   .where('users', arrayContains: me.uid)
+                   .snapshots(),
                 builder: (context, fsnap) {
                   final friendIds = <String>[
                     for (final d in fsnap.data?.docs ?? [])
-                      ...(List<String>.from(d.data()['users'] ?? const [])
-                          .where((x) => x != me.uid)),
+                     ...(List<String>.from(d.data()['users'] ?? const [])
+                         .where((x) => x != me.uid)),
                   ];
                   return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                     stream: db
-                        .collection('closeFriends')
-                        .where('ownerUid', isEqualTo: me.uid)
-                        .snapshots(),
+                       .collection('closeFriends')
+                       .where('ownerUid', isEqualTo: me.uid)
+                       .snapshots(),
                     builder: (context, csnap) {
                       final closeIds = <String>{
                         for (final d in csnap.data?.docs ?? [])
@@ -192,8 +192,8 @@ class FriendsPage extends StatelessWidget {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (closeIds.isNotEmpty) ...[
-                            _section('Close friends 💚'),
+                          if (closeIds.isNotEmpty)...[
+                            _section('Close friends '),
                             for (final id in closeIds)
                               tile(id, [
                                 act(CupertinoIcons.heart_fill,
@@ -206,7 +206,7 @@ class FriendsPage extends StatelessWidget {
                             const Padding(
                               padding: EdgeInsets.fromLTRB(22, 6, 22, 24),
                               child: Text(
-                                  'No friends yet. Send a friend request from Search.',
+                                 'No friends yet. Send a friend request from Search.',
                                   style: TextStyle(
                                       color: textDim, height: 1.5)),
                             ),
@@ -254,9 +254,9 @@ class FriendsPage extends StatelessWidget {
 
 Future<void> blockUser(String me, String other) =>
     db.collection('blockedUsers').doc('${me}_$other').set({
-      'blockerUid': me,
-      'blockedUid': other,
-      'createdAt': FieldValue.serverTimestamp(),
+     'blockerUid': me,
+     'blockedUid': other,
+     'createdAt': FieldValue.serverTimestamp(),
     });
 
 Future<void> unblockUser(String me, String other) =>
@@ -268,10 +268,10 @@ Stream<bool> blockedEitherStream(String me, String other) {
   // query on blockerUid in [me, other] is not supported, so caller uses
   // BlockedGate widget below. This helper checks one direction.
   return db
-      .collection('blockedUsers')
-      .doc('${me}_$other')
-      .snapshots()
-      .map((d) => d.exists);
+     .collection('blockedUsers')
+     .doc('${me}_$other')
+     .snapshots()
+     .map((d) => d.exists);
 }
 
 class BlockedGate extends StatelessWidget {
@@ -359,7 +359,7 @@ class EmptyState extends StatelessWidget {
                   color: textMain,
                   fontSize: 17,
                   fontWeight: FontWeight.w700)),
-          if (subtitle.isNotEmpty) ...[
+          if (subtitle.isNotEmpty)...[
             const SizedBox(height: 6),
             Text(subtitle,
                 textAlign: TextAlign.center,
@@ -483,7 +483,7 @@ class _VoiceBubbleState extends State<VoiceBubble> {
         const SizedBox(height: 5),
         Row(mainAxisSize: MainAxisSize.min, children: [
           Text(
-              '${durationLabel(pos.inSeconds)} / ${durationLabel(total.inSeconds)}',
+             '${durationLabel(pos.inSeconds)} / ${durationLabel(total.inSeconds)}',
               style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
           const SizedBox(width: 10),
           GestureDetector(
@@ -536,7 +536,7 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
   int elapsed = 0;
   double dragX = 0;
   double dragY = 0;
-  final List<double> wave = List.filled(22, 0.25);
+  final List<double> wave = List.filled(14, 0.25);
 
   @override
   void dispose() {
@@ -557,7 +557,7 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
       }
       final dir = await getTemporaryDirectory();
       final path =
-          '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+         '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
       await recorder.start(
           const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
       if (!mounted) return false;
@@ -728,12 +728,17 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
               ),
             )
           else
-            Column(mainAxisSize: MainAxisSize.min, children: [
-              Icon(CupertinoIcons.lock_fill,
-                  color: dragY < -40 ? accentColors.$1 : textDim, size: 15),
-              Text(cancelArmed ? 'Release to cancel' : 'Slide ↑ lock',
-                  style: const TextStyle(color: textDim, fontSize: 9.5)),
-            ]),
+            Tooltip(
+              message: cancelArmed ? 'Release to cancel' : 'Slide up to lock',
+              child: Icon(
+                  cancelArmed
+                      ? CupertinoIcons.trash_fill
+                      : CupertinoIcons.lock_fill,
+                  color: cancelArmed
+                      ? const Color(0xFFFF6B6B)
+                      : (dragY < -40 ? accentColors.$1 : textDim),
+                  size: 17),
+            ),
         ]),
       );
     }
@@ -757,7 +762,7 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
           cancelArmed = dragX < -70;
           if (dragY < -70 && !cancelArmed) {
             locked = true;
-            showToast(context, 'Recording locked 🔒 tap send when done');
+            showToast(context, 'Recording locked — tap send when done');
           }
         });
       },
@@ -788,6 +793,9 @@ class MessageBubble extends StatelessWidget {
   final String senderBadge;
   final bool seen;
   final bool showSeen;
+  final bool isLastOwn;
+  final AppUser? otherUser;
+  final List<AppUser> seenByUsers;
   final void Function(Map<String, dynamic> data, String id)? onReply;
   const MessageBubble({
     super.key,
@@ -798,6 +806,9 @@ class MessageBubble extends StatelessWidget {
     this.senderBadge = 'none',
     this.seen = false,
     this.showSeen = false,
+    this.isLastOwn = false,
+    this.otherUser,
+    this.seenByUsers = const [],
     this.onReply,
   });
 
@@ -870,25 +881,29 @@ class MessageBubble extends StatelessWidget {
               }),
             if (!deleted &&
                 (data['imageUrl'] ?? '').toString().isNotEmpty)
-              item(CupertinoIcons.arrow_down_circle,
-                  'Open / Download image', () async {
-                await launchUrl(Uri.parse(data['imageUrl'].toString()),
-                    mode: LaunchMode.externalApplication);
-              }),
+              item(CupertinoIcons.arrow_down_circle_fill,
+                 'Download image', () =>
+                    downloadMedia(context, data['imageUrl'].toString())),
+            if (!deleted &&
+                (data['audioUrl'] ?? '').toString().isNotEmpty)
+              item(CupertinoIcons.arrow_down_circle_fill,
+                 'Download voice', () => downloadMedia(
+                    context, data['audioUrl'].toString(),
+                    kind: 'audio')),
             if (!deleted)
               item(CupertinoIcons.star, 'Star message', () async {
                 await db.collection('starred').doc('${me.uid}_${docRef.id}').set({
-                  'uid': me.uid,
-                  'text': (data['text'] ?? '').toString(),
-                  'type': (data['type'] ?? 'text').toString(),
-                  'imageUrl': (data['imageUrl'] ?? '').toString(),
-                  'senderId': (data['senderId'] ?? '').toString(),
-                  'senderName': (data['senderName'] ?? senderName ?? '')
-                      .toString(),
-                  'path': docRef.path,
-                  'createdAt': FieldValue.serverTimestamp(),
+                 'uid': me.uid,
+                 'text': (data['text'] ?? '').toString(),
+                 'type': (data['type'] ?? 'text').toString(),
+                 'imageUrl': (data['imageUrl'] ?? '').toString(),
+                 'senderId': (data['senderId'] ?? '').toString(),
+                 'senderName': (data['senderName'] ?? senderName ?? '')
+                     .toString(),
+                 'path': docRef.path,
+                 'createdAt': FieldValue.serverTimestamp(),
                 });
-                if (context.mounted) showToast(context, 'Starred ⭐');
+                if (context.mounted) showToast(context, 'Starred');
               }),
             if (!deleted && mine && data['type'] == 'text')
               item(CupertinoIcons.pencil, 'Edit message', () async {
@@ -899,7 +914,7 @@ class MessageBubble extends StatelessWidget {
                     action: 'Save');
                 if (t != null && t.trim().isNotEmpty) {
                   await docRef
-                      .update({'text': t.trim(), 'edited': true});
+                     .update({'text': t.trim(), 'edited': true});
                 }
               }),
             if (!deleted)
@@ -907,21 +922,21 @@ class MessageBubble extends StatelessWidget {
                 final parent = docRef.parent.parent;
                 if (parent == null) return;
                 await parent.set({
-                  'pinnedText': (data['text'] ?? '📌 Pinned message')
-                      .toString(),
-                  'pinnedBy': me.name,
+                 'pinnedText': (data['text'] ?? ' Pinned message')
+                     .toString(),
+                 'pinnedBy': me.name,
                 }, SetOptions(merge: true));
-                if (context.mounted) showToast(context, 'Message pinned 📌');
+                if (context.mounted) showToast(context, 'Message pinned ');
               }),
             if (!deleted)
               item(CupertinoIcons.bell, 'Remind me in 1 hour', () async {
                 await db.collection('reminders').add({
-                  'uid': me.uid,
-                  'text': (data['text'] ?? 'Message reminder').toString(),
-                  'remindAt': Timestamp.fromDate(
+                 'uid': me.uid,
+                 'text': (data['text'] ?? 'Message reminder').toString(),
+                 'remindAt': Timestamp.fromDate(
                       DateTime.now().add(const Duration(hours: 1))),
-                  'done': false,
-                  'createdAt': FieldValue.serverTimestamp(),
+                 'done': false,
+                 'createdAt': FieldValue.serverTimestamp(),
                 });
                 if (context.mounted) {
                   showToast(context, 'Reminder set ⏰ (Settings → Reminders)');
@@ -933,9 +948,9 @@ class MessageBubble extends StatelessWidget {
               await lumiDialog<void>(context,
                   title: 'Message info',
                   subtitle:
-                      'Sent: ${t == null ? 'just now' : timeLabel(t)}\n'
-                      'Seen by: ${seenBy.isEmpty ? 'nobody yet' : '${seenBy.length} person(s)'}\n'
-                      '${data['edited'] == true ? 'Edited: yes' : 'Edited: no'}',
+                     'Sent: ${t == null ? 'just now' : timeLabel(t)}\n'
+                     'Seen by: ${seenBy.isEmpty ? 'nobody yet' : '${seenBy.length} person(s)'}\n'
+                     '${data['edited'] == true ? 'Edited: yes' : 'Edited: no'}',
                   child: const SizedBox.shrink(),
                   actions: [
                     lumiActionBtn('OK', () => Navigator.pop(context)),
@@ -952,7 +967,7 @@ class MessageBubble extends StatelessWidget {
               }),
             item(CupertinoIcons.trash, 'Delete for me', () async {
               await docRef.update({
-                'deletedFor': FieldValue.arrayUnion([me.uid])
+               'deletedFor': FieldValue.arrayUnion([me.uid])
               });
             }, danger: true),
             if (mine && !deleted)
@@ -980,7 +995,7 @@ class MessageBubble extends StatelessWidget {
               color: card,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(color: const Color(0xFF2A3358))),
-          child: Text((data['text'] ?? '📞 Audio call').toString(),
+          child: Text((data['text'] ?? ' Audio call').toString(),
               style: const TextStyle(
                   color: textDim,
                   fontSize: 12.5,
@@ -990,9 +1005,7 @@ class MessageBubble extends StatelessWidget {
     }
     final replyTo = data['replyTo'] as Map?;
     final reactions = (data['reactions'] as Map?) ?? const {};
-    return Align(
-      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: GestureDetector(
+    final bubble = GestureDetector(
         onLongPress: () => _actions(context),
         child: Container(
           margin: const EdgeInsets.only(bottom: 8),
@@ -1008,8 +1021,8 @@ class MessageBubble extends StatelessWidget {
                 ? null
                 : Border.all(color: const Color(0xFF2A3358)),
             borderRadius: BorderRadius.only(
-              topLeft: const Radius.circular(20),
-              topRight: const Radius.circular(20),
+              topLeft: Radius.circular(prefBool('bubbleSharp', def: false) ? 8 : 20),
+              topRight: Radius.circular(prefBool('bubbleSharp', def: false) ? 8 : 20),
               bottomLeft: Radius.circular(mine ? 20 : 6),
               bottomRight: Radius.circular(mine ? 6 : 20),
             ),
@@ -1031,7 +1044,7 @@ class MessageBubble extends StatelessWidget {
                               fontSize: 12.5,
                               fontWeight: FontWeight.w700)),
                     ),
-                    if (senderBadge != 'none') ...[
+                    if (senderBadge != 'none')...[
                       const SizedBox(width: 6),
                       BadgePill(badge: senderBadge),
                     ],
@@ -1048,7 +1061,7 @@ class MessageBubble extends StatelessWidget {
                           fontStyle: FontStyle.italic,
                           fontSize: 14)),
                 ])
-              else ...[
+              else...[
                 if (replyTo != null)
                   Container(
                     margin: const EdgeInsets.only(bottom: 7),
@@ -1085,8 +1098,9 @@ class MessageBubble extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(mainAxisSize: MainAxisSize.min, children: [
-                            const Text('📊 ',
-                                style: TextStyle(fontSize: 16)),
+                            const Icon(CupertinoIcons.chart_bar_fill,
+                                color: Colors.white, size: 17),
+                            const SizedBox(width: 7),
                             Flexible(
                               child: Text((data['text'] ?? '').toString(),
                                   style: const TextStyle(
@@ -1099,8 +1113,8 @@ class MessageBubble extends StatelessWidget {
                           for (var i = 0; i < options.length; i++)
                             Builder(builder: (context) {
                               final count = votes.values
-                                  .where((v) => v == i)
-                                  .length;
+                                 .where((v) => v == i)
+                                 .length;
                               final frac =
                                   total == 0 ? 0.0 : count / total;
                               final mineVote = votes[me.uid] == i;
@@ -1134,9 +1148,9 @@ class MessageBubble extends StatelessWidget {
                                                       color: Colors.white,
                                                       fontWeight:
                                                           FontWeight
-                                                              .w700))),
+                                                             .w700))),
                                           Text(
-                                              '${(frac * 100).round()}%',
+                                             '${(frac * 100).round()}%',
                                               style: const TextStyle(
                                                   color: Colors.white70,
                                                   fontSize: 12,
@@ -1208,7 +1222,7 @@ class MessageBubble extends StatelessWidget {
                               // Opened once: mark + delete for everyone.
                               try {
                                 await docRef.update({
-                                  'viewOnceOpenedBy':
+                                 'viewOnceOpenedBy':
                                       FieldValue.arrayUnion([me.uid])
                                 });
                                 await docRef.delete();
@@ -1291,7 +1305,7 @@ class MessageBubble extends StatelessWidget {
               ],
               const SizedBox(height: 3),
               Row(mainAxisSize: MainAxisSize.min, children: [
-                if (reactions.isNotEmpty) ...[
+                if (reactions.isNotEmpty)...[
                   Container(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -1310,7 +1324,7 @@ class MessageBubble extends StatelessWidget {
                 Text(timeLabel(data['createdAt'] as Timestamp?),
                     style: const TextStyle(
                         color: Colors.white60, fontSize: 10.5)),
-                if (mine && showSeen) ...[
+                if (mine && showSeen)...[
                   const SizedBox(width: 4),
                   Icon(
                     seen
@@ -1324,6 +1338,59 @@ class MessageBubble extends StatelessWidget {
             ],
           ),
         ),
+      );
+    return Align(
+      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment:
+            mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        children: [
+          bubble,
+          if (mine && isLastOwn && !deleted)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8, right: 2),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (seenByUsers.isNotEmpty) ...[
+                  for (final u in seenByUsers.take(5))
+                    Padding(
+                      padding: const EdgeInsets.only(right: 3),
+                      child: Avatar(user: u, size: 17),
+                    ),
+                  if (seenByUsers.length > 5)
+                    Text('+${seenByUsers.length - 5} ',
+                        style: const TextStyle(
+                            color: textDim, fontSize: 11)),
+                  const Text('Seen',
+                      style: TextStyle(
+                          color: textDim,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600)),
+                ] else if (seen && otherUser != null) ...[
+                  Avatar(user: otherUser!, size: 17),
+                  const SizedBox(width: 5),
+                  const Text('Seen',
+                      style: TextStyle(
+                          color: textDim,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600)),
+                ] else ...[
+                  Icon(
+                      data['createdAt'] == null
+                          ? CupertinoIcons.clock
+                          : CupertinoIcons.checkmark_alt_circle_fill,
+                      size: 14,
+                      color: textDim),
+                  const SizedBox(width: 4),
+                  Text(data['createdAt'] == null ? 'Sending...' : 'Delivered',
+                      style: const TextStyle(
+                          color: textDim,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600)),
+                ],
+              ]),
+            ),
+        ],
       ),
     );
   }
@@ -1335,21 +1402,21 @@ class ForwardPage extends StatelessWidget {
   const ForwardPage({super.key, required this.me, required this.data});
 
   Map<String, dynamic> _payload() => {
-        'senderId': me.uid,
-        'senderName': me.name,
-        'text': (data['text'] ?? '').toString(),
-        'type': (data['type'] ?? 'text').toString(),
-        'imageUrl': (data['imageUrl'] ?? '').toString(),
-        'audioUrl': (data['audioUrl'] ?? '').toString(),
-        'durationSec': (data['durationSec'] as num?)?.toInt() ?? 0,
-        'forwarded': true,
-        'seenBy': [me.uid],
-        'createdAt': FieldValue.serverTimestamp(),
+       'senderId': me.uid,
+       'senderName': me.name,
+       'text': (data['text'] ?? '').toString(),
+       'type': (data['type'] ?? 'text').toString(),
+       'imageUrl': (data['imageUrl'] ?? '').toString(),
+       'audioUrl': (data['audioUrl'] ?? '').toString(),
+       'durationSec': (data['durationSec'] as num?)?.toInt() ?? 0,
+       'forwarded': true,
+       'seenBy': [me.uid],
+       'createdAt': FieldValue.serverTimestamp(),
       };
 
   String _preview() {
-    if (data['type'] == 'image') return '📷 Photo';
-    if (data['type'] == 'voice') return '🎤 Voice message';
+    if (data['type'] == 'image') return ' Photo';
+    if (data['type'] == 'voice') return ' Voice message';
     return (data['text'] ?? '').toString();
   }
 
@@ -1376,14 +1443,14 @@ class ForwardPage extends StatelessWidget {
           return ListView(children: [
             StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: db
-                  .collection('friendships')
-                  .where('users', arrayContains: me.uid)
-                  .snapshots(),
+                 .collection('friendships')
+                 .where('users', arrayContains: me.uid)
+                 .snapshots(),
               builder: (context, snap) {
                 final ids = <String>[
                   for (final d in snap.data?.docs ?? [])
-                    ...(List<String>.from(d.data()['users'] ?? const [])
-                        .where((x) => x != me.uid)),
+                   ...(List<String>.from(d.data()['users'] ?? const [])
+                       .where((x) => x != me.uid)),
                 ];
                 return Column(children: [
                   for (final id in ids)
@@ -1398,10 +1465,10 @@ class ForwardPage extends StatelessWidget {
                           final ref =
                               db.collection('conversations').doc(cid);
                           await ref.set({
-                            'participants': [me.uid, id],
-                            'lastMessage': _preview(),
-                            'lastTime': FieldValue.serverTimestamp(),
-                            'unread.$id': FieldValue.increment(1),
+                           'participants': [me.uid, id],
+                           'lastMessage': _preview(),
+                           'lastTime': FieldValue.serverTimestamp(),
+                           'unread.$id': FieldValue.increment(1),
                           }, SetOptions(merge: true));
                           await ref.collection('messages').add(_payload());
                           pushNotify(id, me.name, _preview(),
@@ -1417,9 +1484,9 @@ class ForwardPage extends StatelessWidget {
             ),
             StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: db
-                  .collection('groups')
-                  .where('members', arrayContains: me.uid)
-                  .snapshots(),
+                 .collection('groups')
+                 .where('members', arrayContains: me.uid)
+                 .snapshots(),
               builder: (context, snap) {
                 final docs = snap.data?.docs ?? [];
                 return Column(children: [
@@ -1437,11 +1504,11 @@ class ForwardPage extends StatelessWidget {
                           style: TextStyle(color: textDim)),
                       onTap: () async {
                         await d.reference
-                            .collection('groupMessages')
-                            .add(_payload());
+                           .collection('groupMessages')
+                           .add(_payload());
                         await d.reference.update({
-                          'lastMessage': '${me.name}: ${_preview()}',
-                          'lastTime': FieldValue.serverTimestamp(),
+                         'lastMessage': '${me.name}: ${_preview()}',
+                         'lastTime': FieldValue.serverTimestamp(),
                         });
                         if (context.mounted) {
                           Navigator.pop(context);
@@ -1558,9 +1625,9 @@ class BlockedUsersPage extends StatelessWidget {
           };
           return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: db
-                .collection('blockedUsers')
-                .where('blockerUid', isEqualTo: me.uid)
-                .snapshots(),
+               .collection('blockedUsers')
+               .where('blockerUid', isEqualTo: me.uid)
+               .snapshots(),
             builder: (context, snap) {
               final docs = snap.data?.docs ?? [];
               if (docs.isEmpty) {
@@ -1613,6 +1680,10 @@ class StoryRow extends StatelessWidget {
   const StoryRow({super.key, required this.me});
 
   Future<void> _addStory(BuildContext context) async {
+    if (me.postingLimited) {
+      showToast(context, 'Posting is limited on your account', error: true);
+      return;
+    }
     if (!await featureEnabled('flagStories')) {
       if (context.mounted) {
         showToast(context, 'Stories are turned off by admin', error: true);
@@ -1690,7 +1761,7 @@ class StoryRow extends StatelessWidget {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Expanded(
-                          child: Text('Close friends only 💚',
+                          child: Text('Close friends only ',
                               style: TextStyle(
                                   color: textMain,
                                   fontWeight: FontWeight.w600))),
@@ -1704,13 +1775,13 @@ class StoryRow extends StatelessWidget {
                   Row(children: [
                     Expanded(
                       child: GradientButton(
-                          label: '📷 Photo',
+                          label: ' Photo',
                           onTap: () => Navigator.pop(ctx, 'photo')),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: GradientButton(
-                          label: '🎬 Video',
+                          label: ' Video',
                           onTap: () => Navigator.pop(ctx, 'video')),
                     ),
                   ]),
@@ -1743,14 +1814,14 @@ class StoryRow extends StatelessWidget {
       }
       if (localPath == null || !context.mounted) return;
       final summary = <String>[
-        if (closeOnly) 'Close friends only 💚',
+        if (closeOnly) 'Close friends only ',
         if (pollC.text.trim().isNotEmpty) 'Poll: ${pollC.text.trim()}',
         if (questionC.text.trim().isNotEmpty)
-          'Question: ${questionC.text.trim()}',
+         'Question: ${questionC.text.trim()}',
         if (musicTitleC.text.trim().isNotEmpty)
-          'Music: ${musicTitleC.text.trim()}',
+         'Music: ${musicTitleC.text.trim()}',
         if (mentionC.text.trim().isNotEmpty)
-          'Mention: @${mentionC.text.trim().replaceFirst('@', '')}',
+         'Mention: @${mentionC.text.trim().replaceFirst('@', '')}',
       ];
       final confirmedCaption = await Navigator.push<String>(
         context,
@@ -1780,32 +1851,32 @@ class StoryRow extends StatelessWidget {
               uploadLocalFile(localPath!, mime, onProgress: report));
       final now = DateTime.now();
       await db.collection('stories').add({
-        'uid': me.uid,
-        'name': me.name,
-        'username': me.username,
-        'photoUrl': me.photoUrl,
-        'isPrivateOwner': me.isPrivate,
-        'type': isVideo ? 'video' : 'image',
-        'mediaUrl': url,
-        'imageUrl': isVideo ? '' : url,
-        'caption': confirmedCaption,
-        'overlayText': confirmedCaption,
-        'pollQuestion': pollC.text.trim(),
-        'pollOptionA': pollAC.text.trim().isEmpty ? 'Yes' : pollAC.text.trim(),
-        'pollOptionB': pollBC.text.trim().isEmpty ? 'No' : pollBC.text.trim(),
-        'pollVotes': <String, String>{},
-        'questionText': questionC.text.trim(),
-        'questionAnswers': <String, String>{},
-        'musicTitle': musicTitleC.text.trim(),
-        'musicUrl': musicUrlC.text.trim(),
-        'mentionUsername':
+       'uid': me.uid,
+       'name': me.name,
+       'username': me.username,
+       'photoUrl': me.photoUrl,
+       'isPrivateOwner': me.isPrivate,
+       'type': isVideo ? 'video' : 'image',
+       'mediaUrl': url,
+       'imageUrl': isVideo ? '' : url,
+       'caption': confirmedCaption,
+       'overlayText': confirmedCaption,
+       'pollQuestion': pollC.text.trim(),
+       'pollOptionA': pollAC.text.trim().isEmpty ? 'Yes' : pollAC.text.trim(),
+       'pollOptionB': pollBC.text.trim().isEmpty ? 'No' : pollBC.text.trim(),
+       'pollVotes': <String, String>{},
+       'questionText': questionC.text.trim(),
+       'questionAnswers': <String, String>{},
+       'musicTitle': musicTitleC.text.trim(),
+       'musicUrl': musicUrlC.text.trim(),
+       'mentionUsername':
             mentionC.text.trim().replaceFirst('@', '').toLowerCase(),
-        'likes': <String>[],
-        'closeFriendsOnly': closeOnly,
-        'hideFrom': prefStringList('hideStoryFrom'),
-        'viewers': <String>[],
-        'createdAt': Timestamp.fromDate(now),
-        'expiresAt': Timestamp.fromDate(now.add(const Duration(hours: 24))),
+       'likes': <String>[],
+       'closeFriendsOnly': closeOnly,
+       'hideFrom': prefStringList('hideStoryFrom'),
+       'viewers': <String>[],
+       'createdAt': Timestamp.fromDate(now),
+       'expiresAt': Timestamp.fromDate(now.add(const Duration(hours: 24))),
       });
       if (context.mounted) showToast(context, 'Story posted');
     } catch (e) {
@@ -1825,9 +1896,9 @@ class StoryRow extends StatelessWidget {
         }).toList();
         return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: db
-              .collection('closeFriends')
-              .where('friendUid', isEqualTo: me.uid)
-              .snapshots(),
+             .collection('closeFriends')
+             .where('friendUid', isEqualTo: me.uid)
+             .snapshots(),
           builder: (context, cfSnap) {
             final closePosters = <String>{
               for (final d in cfSnap.data?.docs ?? [])
@@ -1835,9 +1906,9 @@ class StoryRow extends StatelessWidget {
             };
             return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: db
-                  .collection('follows')
-                  .where('followerUid', isEqualTo: me.uid)
-                  .snapshots(),
+                 .collection('follows')
+                 .where('followerUid', isEqualTo: me.uid)
+                 .snapshots(),
               builder: (context, folSnap) {
                 final followingIds = <String>{
                   for (final d in folSnap.data?.docs ?? [])
@@ -1845,9 +1916,9 @@ class StoryRow extends StatelessWidget {
                 };
                 return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: db
-                  .collection('blockedUsers')
-                  .where('blockerUid', isEqualTo: me.uid)
-                  .snapshots(),
+                 .collection('blockedUsers')
+                 .where('blockerUid', isEqualTo: me.uid)
+                 .snapshots(),
               builder: (context, bSnap) {
                 final blocked = <String>{
                   for (final d in bSnap.data?.docs ?? [])
@@ -1859,6 +1930,7 @@ class StoryRow extends StatelessWidget {
                   final data = d.data();
                   final uid = data['uid'].toString();
                   if (blocked.contains(uid)) return false;
+                  if (hiddenFromMe(uid)) return false;
                   // Owner hid their story from me (their settings list).
                   final ownerHide = List<String>.from(
                       ((data['hideFrom'] as List?) ?? const []));
@@ -1887,12 +1959,12 @@ class StoryRow extends StatelessWidget {
                       ((a.data()['createdAt'] as Timestamp?)
                                   ?.millisecondsSinceEpoch ??
                               0)
-                          .compareTo((b.data()['createdAt'] as Timestamp?)
+                         .compareTo((b.data()['createdAt'] as Timestamp?)
                                   ?.millisecondsSinceEpoch ??
                               0));
                 }
                 final uids = byUser.keys.toList()
-                  ..sort((a, b) {
+                 ..sort((a, b) {
                     if (a == me.uid) return -1;
                     if (b == me.uid) return 1;
                     return 0;
@@ -1963,30 +2035,30 @@ class StoryRow extends StatelessWidget {
                                       radius: 29,
                                       backgroundColor: card2,
                                       backgroundImage: (byUser[uid]!
-                                                  .first
-                                                  .data()['photoUrl'] ??
-                                              '')
-                                              .toString()
-                                              .isNotEmpty
+                                                 .first
+                                                 .data()['photoUrl'] ??
+                                             '')
+                                             .toString()
+                                             .isNotEmpty
                                           ? NetworkImage(byUser[uid]!
-                                              .first
-                                              .data()['photoUrl']
-                                              .toString())
+                                             .first
+                                             .data()['photoUrl']
+                                             .toString())
                                           : null,
                                       child: (byUser[uid]!
-                                                  .first
-                                                  .data()['photoUrl'] ??
-                                              '')
-                                              .toString()
-                                              .isEmpty
+                                                 .first
+                                                 .data()['photoUrl'] ??
+                                             '')
+                                             .toString()
+                                             .isEmpty
                                           ? Text(
                                               (byUser[uid]!
-                                                          .first
-                                                          .data()['name'] ??
-                                                      '?')
-                                                  .toString()
-                                                  .substring(0, 1)
-                                                  .toUpperCase(),
+                                                         .first
+                                                         .data()['name'] ??
+                                                     '?')
+                                                 .toString()
+                                                 .substring(0, 1)
+                                                 .toUpperCase(),
                                               style: const TextStyle(
                                                   color: Colors.white,
                                                   fontWeight: FontWeight.w700,
@@ -2002,8 +2074,8 @@ class StoryRow extends StatelessWidget {
                                     uid == me.uid
                                         ? 'Your story'
                                         : (byUser[uid]!.first.data()['name'] ??
-                                                '')
-                                            .toString(),
+                                               '')
+                                           .toString(),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     textAlign: TextAlign.center,
