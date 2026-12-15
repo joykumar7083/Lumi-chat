@@ -54,8 +54,8 @@ part 'update_admin.dart';
 
 // Final rules: no admin bootstrap. New accounts are plain users;
 // only an existing admin can grant badges/roles from the Admin tab.
-const int appVersionCode = 14;
-const String appVersionName = '1.13.0';
+const int appVersionCode = 15;
+const String appVersionName = '1.14.0';
 
 /// Cloudflare Worker that receives raw image bytes and stores them in the
 /// R2 bucket `lumi-chat-media` (secret key stays server-side, never in app).
@@ -270,6 +270,11 @@ String convIdFor(String a, String b) {
   final ids = [a, b]..sort();
   return ids.join('_');
 }
+
+// Canonical participant order: whoever opens the chat first must not
+// change the stored list, or the rules' participants check denies the
+// other side's writes (normal user could not message the admin).
+List<String> sortedPair(String a, String b) => [a, b]..sort();
 
 // ---------------------------------------------------------------------------
 // Social graph helpers (friends / follows / close friends / streak)
