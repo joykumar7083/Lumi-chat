@@ -33,7 +33,7 @@ class _SearchPageState extends State<SearchPage> {
           ),
           Expanded(
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: db.collection('users').snapshots(),
+              stream: usersStream(),
               builder: (context, snap) {
                 if (!snap.hasData) {
                   return const Center(
@@ -51,6 +51,7 @@ class _SearchPageState extends State<SearchPage> {
                      .toList();
                 }
                 users.sort((a, b) => a.name.compareTo(b.name));
+                if (users.length > 30) users = users.sublist(0, 30);
                 if (users.isEmpty) {
                   return const EmptyState(
                     icon: CupertinoIcons.search,
@@ -170,7 +171,11 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _cleanupVanish() async {
     try {
-      final snap = await convRef.collection('messages').get();
+      final snap = await convRef
+          .collection('messages')
+          .where('vanish', isEqualTo: true)
+          .limit(50)
+          .get();
       for (final d in snap.docs) {
         final data = d.data();
         if (data['vanish'] != true) continue;
@@ -200,6 +205,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _setTyping(bool v) {
+    if (v == _typing) return; // throttle: no write without a change
     if (v &&
         (!prefBool('typingPrivacy') ||
             presenceHiddenFromMe(widget.other.uid))) {
@@ -1015,7 +1021,7 @@ class _ChatPageState extends State<ChatPage> {
                     stream: convRef
                        .collection('messages')
                        .orderBy('createdAt', descending: true)
-                       .limit(200)
+                       .limit(50)
                        .snapshots(),
                     builder: (context, snap) {
                       if (snap.hasError) {
