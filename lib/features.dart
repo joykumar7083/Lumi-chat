@@ -249,575 +249,6 @@ class FriendsPage extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Admin panel
-// ---------------------------------------------------------------------------
-
-class AdminPage extends StatelessWidget {
-  final AppUser me;
-  const AdminPage({super.key, required this.me});
-
-  static const badges = [
-    'none',
-    'developer',
-    'moderator',
-    'vip',
-    'premium',
-    'verified'
-  ];
-
-  Future<void> _broadcast(BuildContext context) async {
-    final c = TextEditingController();
-    final ok = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (_) => CupertinoAlertDialog(
-        title: const Text('Broadcast'),
-        content: Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: CupertinoTextField(
-              controller: c,
-              placeholder: 'Announcement for all users...',
-              maxLines: 3),
-        ),
-        actions: [
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Send')),
-        ],
-      ),
-    );
-    if (ok == true && c.text.trim().isNotEmpty) {
-      await db.collection('announcements').doc('latest').set({
-        'text': c.text.trim(),
-        'by': me.uid,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-      if (context.mounted) showToast(context, 'Broadcast sent');
-    }
-  }
-
-  Future<void> _userActions(BuildContext context, AppUser u) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: card,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 22, 22, 14),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              NameWithBadge(user: u, fontSize: 19),
-              const SizedBox(height: 4),
-              Text('@${u.username} • ${u.role}${u.banned ? ' • BANNED' : ''}',
-                  style: const TextStyle(color: textDim)),
-              const SizedBox(height: 18),
-              const Text('Set badge',
-                  style: TextStyle(
-                      color: textMain, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final b in badges)
-                    GestureDetector(
-                      onTap: () async {
-                        await db
-                            .collection('users')
-                            .doc(u.uid)
-                            .update({'badge': b});
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        if (context.mounted) {
-                          showToast(context, '${u.name} badge set to $b');
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 13, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: u.badge == b ? purple : card2,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(b,
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 13)),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () async {
-                        await db.collection('users').doc(u.uid).update({
-                          'role': u.isAdmin ? 'user' : 'admin',
-                        });
-                        if (ctx.mounted) Navigator.pop(ctx);
-                      },
-                      child: Container(
-                        height: 48,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                            color: card2,
-                            borderRadius: BorderRadius.circular(15)),
-                        child: Text(u.isAdmin ? 'Remove admin' : 'Make admin',
-                            style: const TextStyle(
-                                color: textMain,
-                                fontWeight: FontWeight.w700)),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () async {
-                        if (u.banned) {
-                          await db.collection('users').doc(u.uid).update({
-                            'banned': false,
-                            'banReason': '',
-                          });
-                          if (ctx.mounted) Navigator.pop(ctx);
-                          if (context.mounted) {
-                            showToast(context, 'User unbanned');
-                          }
-                          return;
-                        }
-                        final reasonC = TextEditingController();
-                        final ok = await showCupertinoDialog<bool>(
-                          context: context,
-                          builder: (_) => CupertinoAlertDialog(
-                            title: Text('Ban ${u.name}?'),
-                            content: Padding(
-                              padding: const EdgeInsets.only(top: 12),
-                              child: CupertinoTextField(
-                                  controller: reasonC,
-                                  placeholder: 'Reason for ban...',
-                                  maxLines: 3),
-                            ),
-                            actions: [
-                              CupertinoDialogAction(
-                                  onPressed: () =>
-                                      Navigator.pop(context, false),
-                                  child: const Text('Cancel')),
-                              CupertinoDialogAction(
-                                  isDestructiveAction: true,
-                                  onPressed: () =>
-                                      Navigator.pop(context, true),
-                                  child: const Text('Ban user')),
-                            ],
-                          ),
-                        );
-                        if (ok == true) {
-                          await db.collection('users').doc(u.uid).update({
-                            'banned': true,
-                            'banReason': reasonC.text.trim().isEmpty
-                                ? 'Violation of community guidelines'
-                                : reasonC.text.trim(),
-                            'bannedAt': FieldValue.serverTimestamp(),
-                          });
-                          if (ctx.mounted) Navigator.pop(ctx);
-                          if (context.mounted) {
-                            showToast(context, 'User banned');
-                          }
-                        }
-                      },
-                      child: Container(
-                        height: 48,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                            color: const Color(0xFF3A1626),
-                            borderRadius: BorderRadius.circular(15)),
-                        child: Text(u.banned ? 'Unban' : 'Ban',
-                            style: const TextStyle(
-                                color: Color(0xFFFF6B6B),
-                                fontWeight: FontWeight.w700)),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              GestureDetector(
-                onTap: () async {
-                  await db.collection('users').doc(u.uid).delete();
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  if (context.mounted) {
-                    showToast(context, 'User profile deleted');
-                  }
-                },
-                child: Container(
-                  height: 48,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                      color: const Color(0xFF3A1626),
-                      borderRadius: BorderRadius.circular(15)),
-                  child: const Text('Delete profile',
-                      style: TextStyle(
-                          color: Color(0xFFFF6B6B),
-                          fontWeight: FontWeight.w700)),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          PageHeader(
-            title: 'Admin',
-            trailing: GestureDetector(
-              onTap: () => _broadcast(context),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 15, vertical: 9),
-                decoration: BoxDecoration(
-                  gradient:
-                      const LinearGradient(colors: [purple, purple2]),
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(CupertinoIcons.speaker_2_fill,
-                        color: Colors.white, size: 16),
-                    SizedBox(width: 6),
-                    Text('Broadcast',
-                        style: TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13)),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Expanded(
-            child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: db.collection('users').snapshots(),
-              builder: (context, snap) {
-                if (!snap.hasData) {
-                  return const Center(
-                      child: CircularProgressIndicator(color: purple));
-                }
-                final users = snap.data!.docs.map(AppUser.fromDoc).toList()
-                  ..sort((a, b) => a.name.compareTo(b.name));
-                final online = users.where((u) => u.online).length;
-                final banned = users.where((u) => u.banned).length;
-                return ListView(
-                  padding: const EdgeInsets.fromLTRB(18, 6, 18, 24),
-                  children: [
-                    Row(
-                      children: [
-                        _stat('Total user', '${users.length}',
-                            CupertinoIcons.person_2_fill),
-                        const SizedBox(width: 10),
-                        _stat('Online', '$online',
-                            CupertinoIcons.circle_fill),
-                        const SizedBox(width: 10),
-                        _stat('Banned', '$banned', CupertinoIcons.nosign),
-                      ],
-                    ),
-                    const SizedBox(height: 18),
-                    _appControl(context),
-                    const SizedBox(height: 18),
-                    _appeals(context),
-                    AdminReportsSection(me: me),
-                    AdminVerifiedSection(me: me),
-                    const Text('All users',
-                        style: TextStyle(
-                            color: textMain,
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 8),
-                    for (final u in users)
-                      ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 5),
-                        leading: Avatar(user: u, size: 48),
-                        title: NameWithBadge(user: u, fontSize: 16),
-                        subtitle: Text(
-                            '@${u.username} • ${u.role}${u.banned ? ' • BANNED' : ''}',
-                            style: TextStyle(
-                                color: u.banned
-                                    ? const Color(0xFFFF6B6B)
-                                    : textDim)),
-                        trailing: const Icon(CupertinoIcons.ellipsis_circle,
-                            color: textDim),
-                        onTap: u.uid == me.uid
-                            ? null
-                            : () => _userActions(context, u),
-                      ),
-                  ],
-                );
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _appeals(BuildContext context) {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: db.collection('appeals').snapshots(),
-      builder: (context, snap) {
-        final docs = snap.data?.docs ?? [];
-        if (docs.isEmpty) return const SizedBox.shrink();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Ban appeals (${docs.length})',
-                style: const TextStyle(
-                    color: textMain,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800)),
-            const SizedBox(height: 10),
-            for (final d in docs)
-              Container(
-                margin: const EdgeInsets.only(bottom: 12),
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                    color: card,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: const Color(0xFF232B4D))),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                          '${(d.data()['name'] ?? '').toString()} (@${(d.data()['username'] ?? '').toString()})',
-                          style: const TextStyle(
-                              color: textMain, fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 6),
-                      Text((d.data()['text'] ?? '').toString(),
-                          style: const TextStyle(
-                              color: textDim, height: 1.45)),
-                      const SizedBox(height: 14),
-                      Row(children: [
-                        Expanded(
-                          child: GestureDetector(
-                            onTap: () async {
-                              await db
-                                  .collection('users')
-                                  .doc(d.id)
-                                  .update({'banned': false, 'banReason': ''});
-                              await d.reference.delete();
-                              if (context.mounted) {
-                                showToast(
-                                    context, 'Appeal approved, user unbanned');
-                              }
-                            },
-                            child: Container(
-                              height: 44,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                  gradient: const LinearGradient(
-                                      colors: [purple, purple2]),
-                                  borderRadius: BorderRadius.circular(14)),
-                              child: const Text('Approve',
-                                  style: TextStyle(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w700)),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: GestureDetector(
-                            onTap: () async {
-                              await d.reference.delete();
-                              if (context.mounted) {
-                                showToast(context, 'Appeal rejected');
-                              }
-                            },
-                            child: Container(
-                              height: 44,
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                  color: const Color(0xFF3A1626),
-                                  borderRadius: BorderRadius.circular(14)),
-                              child: const Text('Reject',
-                                  style: TextStyle(
-                                      color: Color(0xFFFF6B6B),
-                                      fontWeight: FontWeight.w700)),
-                            ),
-                          ),
-                        ),
-                      ]),
-                    ]),
-              ),
-            const SizedBox(height: 6),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _appControl(BuildContext context) {
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: db.collection('config').doc('app').snapshots(),
-      builder: (context, snap) {
-        final cfg = snap.data?.data() ?? <String, dynamic>{};
-        final maintenance = cfg['maintenance'] == true;
-        final force = cfg['forceUpdate'] == true;
-        Future<void> setCfg(Map<String, dynamic> v) =>
-            db.collection('config').doc('app').set(v, SetOptions(merge: true));
-        Widget row(String label, bool val, ValueChanged<bool> onChanged) {
-          return Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                  child: Text(label,
-                      style: const TextStyle(
-                          color: textMain, fontWeight: FontWeight.w600))),
-              CupertinoSwitch(
-                  value: val, onChanged: onChanged, activeTrackColor: purple),
-            ],
-          );
-        }
-
-        return Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-              color: card, borderRadius: BorderRadius.circular(22)),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('App control',
-                  style: TextStyle(
-                      color: textMain,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 4),
-              const Text('Current version: $appVersionName ($appVersionCode)',
-                  style: TextStyle(color: textDim, fontSize: 12)),
-              const SizedBox(height: 14),
-              row('Maintenance mode', maintenance,
-                  (v) => setCfg({'maintenance': v})),
-              const SizedBox(height: 8),
-              row('Force update', force, (v) => setCfg({'forceUpdate': v})),
-              const SizedBox(height: 14),
-              GradientButton(
-                label: 'Update settings',
-                onTap: () => _updateSettings(context, cfg),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Future<void> _updateSettings(
-      BuildContext context, Map<String, dynamic> cfg) async {
-    final latestC = TextEditingController(
-        text: '${(cfg['latestVersionCode'] as num?)?.toInt() ?? appVersionCode}');
-    final minC = TextEditingController(
-        text: '${(cfg['minVersionCode'] as num?)?.toInt() ?? 0}');
-    final urlC =
-        TextEditingController(text: (cfg['updateUrl'] ?? '').toString());
-    final msgC = TextEditingController(
-        text: (cfg['updateMessage'] ?? 'A new version is available. Please update.')
-            .toString());
-    final maintC = TextEditingController(
-        text: (cfg['maintenanceMessage'] ??
-                'The app is under maintenance. Please check back soon.')
-            .toString());
-    Widget field(String label, TextEditingController c,
-        {TextInputType? type}) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: CupertinoTextField(
-          controller: c,
-          keyboardType: type,
-          placeholder: label,
-          style: const TextStyle(color: textMain),
-          placeholderStyle: const TextStyle(color: textDim),
-          decoration: BoxDecoration(
-              color: card2, borderRadius: BorderRadius.circular(12)),
-          padding: const EdgeInsets.all(12),
-        ),
-      );
-    }
-
-    final ok = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (_) => CupertinoAlertDialog(
-        title: const Text('App update settings'),
-        content: SingleChildScrollView(
-          child: Column(children: [
-            field('Latest version code', latestC,
-                type: TextInputType.number),
-            field('Min version code (force)', minC,
-                type: TextInputType.number),
-            field('Update APK link', urlC),
-            field('Update message', msgC),
-            field('Maintenance message', maintC),
-          ]),
-        ),
-        actions: [
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Save')),
-        ],
-      ),
-    );
-    if (ok == true) {
-      await db.collection('config').doc('app').set({
-        'latestVersionCode': int.tryParse(latestC.text.trim()) ?? 0,
-        'minVersionCode': int.tryParse(minC.text.trim()) ?? 0,
-        'updateUrl': urlC.text.trim(),
-        'updateMessage': msgC.text.trim(),
-        'maintenanceMessage': maintC.text.trim(),
-      }, SetOptions(merge: true));
-      if (context.mounted) showToast(context, 'Settings saved');
-    }
-  }
-
-  Widget _stat(String label, String value, IconData icon) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(15),
-        decoration: BoxDecoration(
-            color: card, borderRadius: BorderRadius.circular(20)),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: purple, size: 20),
-            const SizedBox(height: 9),
-            Text(value,
-                style: const TextStyle(
-                    color: textMain,
-                    fontSize: 23,
-                    fontWeight: FontWeight.w800)),
-            Text(label,
-                style: const TextStyle(color: textDim, fontSize: 12)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Blocking / uploads / shared widgets
 // ---------------------------------------------------------------------------
 
@@ -962,6 +393,7 @@ class VoiceBubble extends StatefulWidget {
 class _VoiceBubbleState extends State<VoiceBubble> {
   final AudioPlayer player = AudioPlayer();
   bool playing = false;
+  double speed = 1.0;
   Duration pos = Duration.zero;
   Duration total = Duration.zero;
   StreamSubscription<Duration>? posSub;
@@ -1030,26 +462,60 @@ class _VoiceBubbleState extends State<VoiceBubble> {
       ),
       const SizedBox(width: 10),
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(
-          width: 130,
-          child: LinearProgressIndicator(
-            value: frac,
-            minHeight: 4,
-            backgroundColor: Colors.white24,
-            valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
-            borderRadius: BorderRadius.circular(4),
-          ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            for (var i = 0; i < 24; i++)
+              Container(
+                width: 3.5,
+                height: 8 + ((i * 37 + widget.durationSec * 13) % 17),
+                margin: const EdgeInsets.symmetric(horizontal: 1.1),
+                decoration: BoxDecoration(
+                  color: (i / 24) <= frac
+                      ? Colors.white
+                      : Colors.white38,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+          ],
         ),
         const SizedBox(height: 5),
-        Text(
-            '${durationLabel(pos.inSeconds)} / ${durationLabel(total.inSeconds)}',
-            style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+        Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(
+              '${durationLabel(pos.inSeconds)} / ${durationLabel(total.inSeconds)}',
+              style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+          const SizedBox(width: 10),
+          GestureDetector(
+            onTap: () async {
+              speed = speed >= 2 ? 1.0 : speed + 0.5;
+              await player.setPlaybackRate(speed);
+              if (mounted) setState(() {});
+            },
+            child: Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(10)),
+              child: Text('${speed}x',
+                  style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800)),
+            ),
+          ),
+        ]),
       ]),
     ]);
   }
 }
 
-/// Mic button: tap to start recording, tap again to stop and send.
+/// Instagram-style voice button:
+///  - Press & hold to record (waveform + timer), release to send.
+///  - Slide up while holding to LOCK hands-free, then tap send/cancel.
+///  - Slide left while holding to cancel.
+///  - Quick tap also starts recording (tap again to send) as fallback.
 class VoiceRecordButton extends StatefulWidget {
   final Future<void> Function(String url, int durationSec) onSend;
   const VoiceRecordButton({super.key, required this.onSend});
@@ -1061,101 +527,250 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
   final AudioRecorder recorder = AudioRecorder();
   bool recording = false;
   bool uploading = false;
+  bool locked = false;
+  bool cancelArmed = false;
+  bool _holdMode = false;
   DateTime? startedAt;
   Timer? ticker;
+  Timer? waveTicker;
   int elapsed = 0;
+  double dragX = 0;
+  double dragY = 0;
+  final List<double> wave = List.filled(22, 0.25);
 
   @override
   void dispose() {
     ticker?.cancel();
+    waveTicker?.cancel();
     recorder.dispose();
     super.dispose();
   }
 
-  Future<void> _toggle() async {
-    if (uploading) return;
-    if (!recording) {
-      try {
-        if (!await recorder.hasPermission()) {
-          if (mounted) {
-            showToast(context, 'Microphone permission denied', error: true);
-          }
-          return;
-        }
-        final dir = await getTemporaryDirectory();
-        final path =
-            '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
-        await recorder.start(
-            const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
-        if (!mounted) return;
-        setState(() {
-          recording = true;
-          startedAt = DateTime.now();
-          elapsed = 0;
-        });
-        ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-          if (mounted) setState(() => elapsed++);
-        });
-      } catch (_) {
+  Future<bool> _start() async {
+    if (uploading || recording) return recording;
+    try {
+      if (!await recorder.hasPermission()) {
         if (mounted) {
-          showToast(context, 'Could not start recording', error: true);
+          showToast(context, 'Microphone permission denied', error: true);
         }
+        return false;
       }
-    } else {
-      ticker?.cancel();
+      final dir = await getTemporaryDirectory();
+      final path =
+          '${dir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+      await recorder.start(
+          const RecordConfig(encoder: AudioEncoder.aacLc), path: path);
+      if (!mounted) return false;
       setState(() {
-        recording = false;
-        uploading = true;
+        recording = true;
+        locked = false;
+        cancelArmed = false;
+        dragX = 0;
+        dragY = 0;
+        startedAt = DateTime.now();
+        elapsed = 0;
       });
-      try {
-        final path = await recorder.stop();
-        final secs = startedAt == null
-            ? elapsed
-            : DateTime.now().difference(startedAt!).inSeconds;
-        if (path == null) throw Exception('Recording failed');
-        final bytes = await File(path).readAsBytes();
-        final url = await uploadBytes(bytes, 'audio/mp4');
-        await widget.onSend(url, secs < 1 ? 1 : secs);
-      } catch (e) {
-        if (mounted) {
-          showToast(context,
-              e.toString().replaceFirst('Exception: ', ''),
-              error: true);
+      ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) setState(() => elapsed++);
+      });
+      var seed = 7;
+      waveTicker =
+          Timer.periodic(const Duration(milliseconds: 140), (_) async {
+        // Real amplitude when available, animated fallback otherwise.
+        double amp = 0.3;
+        try {
+          final a = await recorder.getAmplitude();
+          amp = ((a.current + 50) / 50).clamp(0.08, 1.0);
+        } catch (_) {
+          seed = (seed * 37 + 11) % 97;
+          amp = 0.2 + (seed % 60) / 80;
         }
-      } finally {
-        if (mounted) setState(() => uploading = false);
+        if (mounted) {
+          setState(() {
+            wave.removeAt(0);
+            wave.add(amp);
+          });
+        }
+      });
+      return true;
+    } catch (_) {
+      if (mounted) {
+        showToast(context, 'Could not start recording', error: true);
       }
+      return false;
+    }
+  }
+
+  Future<void> _finish({required bool send}) async {
+    if (!recording) return;
+    ticker?.cancel();
+    waveTicker?.cancel();
+    final secs = startedAt == null
+        ? elapsed
+        : DateTime.now().difference(startedAt!).inSeconds;
+    setState(() {
+      recording = false;
+      locked = false;
+      cancelArmed = false;
+      uploading = send;
+    });
+    try {
+      final path = await recorder.stop();
+      if (!send) {
+        if (path != null) {
+          try {
+            await File(path).delete();
+          } catch (_) {}
+        }
+        if (mounted) showToast(context, 'Voice cancelled');
+        return;
+      }
+      if (path == null) throw Exception('Recording failed');
+      if (secs < 1) {
+        if (mounted) {
+          showToast(context, 'Hold the mic to record', error: true);
+        }
+        return;
+      }
+      final bytes = await File(path).readAsBytes();
+      final url = await uploadBytes(bytes, 'audio/mp4');
+      await widget.onSend(url, secs);
+    } catch (e) {
+      if (mounted) {
+        showToast(context, e.toString().replaceFirst('Exception: ', ''),
+            error: true);
+      }
+    } finally {
+      if (mounted) setState(() => uploading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: _toggle,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+    if (uploading) {
+      return const Padding(
+        padding: EdgeInsets.all(10),
+        child: SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(color: purple, strokeWidth: 2.5)),
+      );
+    }
+    if (recording) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(
-          color: recording ? const Color(0xFF3A1626) : Colors.transparent,
-          borderRadius: BorderRadius.circular(24),
+          color: cancelArmed
+              ? const Color(0xFF3A1626)
+              : const Color(0xFF1C2340),
+          borderRadius: BorderRadius.circular(26),
+          border: Border.all(
+              color: cancelArmed
+                  ? const Color(0xFFFF6B6B)
+                  : accentColors.$1.withValues(alpha: 0.5)),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          if (uploading)
-            const SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(
-                    color: purple, strokeWidth: 2.5))
+          if (locked)
+            GestureDetector(
+              onTap: () => _finish(send: false),
+              child: const Icon(CupertinoIcons.trash_fill,
+                  color: Color(0xFFFF6B6B), size: 21),
+            )
           else
-            Icon(recording ? CupertinoIcons.stop_circle_fill : CupertinoIcons.mic_fill,
-                color: recording ? const Color(0xFFFF6B6B) : purple,
-                size: 26),
-          if (recording) ...[
-            const SizedBox(width: 6),
-            Text(durationLabel(elapsed),
-                style: const TextStyle(
-                    color: Color(0xFFFF6B6B), fontWeight: FontWeight.w700)),
-          ],
+            Icon(
+                cancelArmed
+                    ? CupertinoIcons.trash_fill
+                    : CupertinoIcons.chevron_left,
+                color: cancelArmed
+                    ? const Color(0xFFFF6B6B)
+                    : textDim,
+                size: 18),
+          const SizedBox(width: 6),
+          // Live waveform bars
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              for (final w in wave)
+                Container(
+                  width: 3,
+                  height: 6 + w * 22,
+                  margin: const EdgeInsets.symmetric(horizontal: 1),
+                  decoration: BoxDecoration(
+                    color: cancelArmed
+                        ? const Color(0xFFFF6B6B)
+                        : accentColors.$1,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(width: 8),
+          Text(durationLabel(elapsed),
+              style: TextStyle(
+                  color: cancelArmed
+                      ? const Color(0xFFFF6B6B)
+                      : textMain,
+                  fontWeight: FontWeight.w800)),
+          const SizedBox(width: 8),
+          if (locked)
+            GestureDetector(
+              onTap: () => _finish(send: true),
+              child: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                        colors: [accentColors.$1, accentColors.$2]),
+                    shape: BoxShape.circle),
+                child: const Icon(CupertinoIcons.paperplane_fill,
+                    color: Colors.white, size: 18),
+              ),
+            )
+          else
+            Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(CupertinoIcons.lock_fill,
+                  color: dragY < -40 ? accentColors.$1 : textDim, size: 15),
+              Text(cancelArmed ? 'Release to cancel' : 'Slide ↑ lock',
+                  style: const TextStyle(color: textDim, fontSize: 9.5)),
+            ]),
         ]),
+      );
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () async {
+        // Tap fallback: tap to start (locked), tap send to finish.
+        if (await _start()) {
+          setState(() => locked = true);
+        }
+      },
+      onLongPressStart: (_) async {
+        _holdMode = true;
+        await _start();
+      },
+      onLongPressMoveUpdate: (d) {
+        if (!recording || locked) return;
+        setState(() {
+          dragX = d.offsetFromOrigin.dx;
+          dragY = d.offsetFromOrigin.dy;
+          cancelArmed = dragX < -70;
+          if (dragY < -70 && !cancelArmed) {
+            locked = true;
+            showToast(context, 'Recording locked 🔒 tap send when done');
+          }
+        });
+      },
+      onLongPressEnd: (_) {
+        if (!_holdMode) return;
+        _holdMode = false;
+        if (!recording || locked) return;
+        _finish(send: !cancelArmed);
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        child: Icon(CupertinoIcons.mic_fill,
+            color: accentColors.$1, size: 27),
       ),
     );
   }
@@ -1260,6 +875,72 @@ class MessageBubble extends StatelessWidget {
                 await launchUrl(Uri.parse(data['imageUrl'].toString()),
                     mode: LaunchMode.externalApplication);
               }),
+            if (!deleted)
+              item(CupertinoIcons.star, 'Star message', () async {
+                await db.collection('starred').doc('${me.uid}_${docRef.id}').set({
+                  'uid': me.uid,
+                  'text': (data['text'] ?? '').toString(),
+                  'type': (data['type'] ?? 'text').toString(),
+                  'imageUrl': (data['imageUrl'] ?? '').toString(),
+                  'senderId': (data['senderId'] ?? '').toString(),
+                  'senderName': (data['senderName'] ?? senderName ?? '')
+                      .toString(),
+                  'path': docRef.path,
+                  'createdAt': FieldValue.serverTimestamp(),
+                });
+                if (context.mounted) showToast(context, 'Starred ⭐');
+              }),
+            if (!deleted && mine && data['type'] == 'text')
+              item(CupertinoIcons.pencil, 'Edit message', () async {
+                final t = await lumiTextDialog(context,
+                    title: 'Edit message',
+                    initial: (data['text'] ?? '').toString(),
+                    hint: 'Message',
+                    action: 'Save');
+                if (t != null && t.trim().isNotEmpty) {
+                  await docRef
+                      .update({'text': t.trim(), 'edited': true});
+                }
+              }),
+            if (!deleted)
+              item(CupertinoIcons.pin, 'Pin message', () async {
+                final parent = docRef.parent.parent;
+                if (parent == null) return;
+                await parent.set({
+                  'pinnedText': (data['text'] ?? '📌 Pinned message')
+                      .toString(),
+                  'pinnedBy': me.name,
+                }, SetOptions(merge: true));
+                if (context.mounted) showToast(context, 'Message pinned 📌');
+              }),
+            if (!deleted)
+              item(CupertinoIcons.bell, 'Remind me in 1 hour', () async {
+                await db.collection('reminders').add({
+                  'uid': me.uid,
+                  'text': (data['text'] ?? 'Message reminder').toString(),
+                  'remindAt': Timestamp.fromDate(
+                      DateTime.now().add(const Duration(hours: 1))),
+                  'done': false,
+                  'createdAt': FieldValue.serverTimestamp(),
+                });
+                if (context.mounted) {
+                  showToast(context, 'Reminder set ⏰ (Settings → Reminders)');
+                }
+              }),
+            item(CupertinoIcons.info_circle, 'Message info', () async {
+              final seenBy = List<String>.from(data['seenBy'] ?? const []);
+              final t = data['createdAt'] as Timestamp?;
+              await lumiDialog<void>(context,
+                  title: 'Message info',
+                  subtitle:
+                      'Sent: ${t == null ? 'just now' : timeLabel(t)}\n'
+                      'Seen by: ${seenBy.isEmpty ? 'nobody yet' : '${seenBy.length} person(s)'}\n'
+                      '${data['edited'] == true ? 'Edited: yes' : 'Edited: no'}',
+                  child: const SizedBox.shrink(),
+                  actions: [
+                    lumiActionBtn('OK', () => Navigator.pop(context)),
+                  ]);
+            }),
             if (!mine && !deleted)
               item(CupertinoIcons.flag, 'Report message', () {
                 reportContent(context, me,
@@ -1393,6 +1074,99 @@ class MessageBubble extends StatelessWidget {
                                   color: Colors.white70, fontSize: 12.5)),
                         ]),
                   ),
+                if (data['type'] == 'poll')
+                  Builder(builder: (context) {
+                    final options =
+                        List<String>.from(data['pollOptions'] ?? const []);
+                    final votes =
+                        (data['pollVotes'] as Map?) ?? const {};
+                    final total = votes.length;
+                    return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(mainAxisSize: MainAxisSize.min, children: [
+                            const Text('📊 ',
+                                style: TextStyle(fontSize: 16)),
+                            Flexible(
+                              child: Text((data['text'] ?? '').toString(),
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w800)),
+                            ),
+                          ]),
+                          const SizedBox(height: 10),
+                          for (var i = 0; i < options.length; i++)
+                            Builder(builder: (context) {
+                              final count = votes.values
+                                  .where((v) => v == i)
+                                  .length;
+                              final frac =
+                                  total == 0 ? 0.0 : count / total;
+                              final mineVote = votes[me.uid] == i;
+                              return GestureDetector(
+                                onTap: () => docRef.update(
+                                    {'pollVotes.${me.uid}': i}),
+                                child: Container(
+                                  width: 230,
+                                  margin:
+                                      const EdgeInsets.only(bottom: 7),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 9),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black26,
+                                    borderRadius:
+                                        BorderRadius.circular(13),
+                                    border: Border.all(
+                                        color: mineVote
+                                            ? Colors.white
+                                            : Colors.white24,
+                                        width: mineVote ? 1.6 : 1),
+                                  ),
+                                  child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(children: [
+                                          Expanded(
+                                              child: Text(options[i],
+                                                  style: const TextStyle(
+                                                      color: Colors.white,
+                                                      fontWeight:
+                                                          FontWeight
+                                                              .w700))),
+                                          Text(
+                                              '${(frac * 100).round()}%',
+                                              style: const TextStyle(
+                                                  color: Colors.white70,
+                                                  fontSize: 12,
+                                                  fontWeight:
+                                                      FontWeight.w700)),
+                                        ]),
+                                        const SizedBox(height: 6),
+                                        ClipRRect(
+                                          borderRadius:
+                                              BorderRadius.circular(4),
+                                          child: LinearProgressIndicator(
+                                            value: frac,
+                                            minHeight: 6,
+                                            backgroundColor:
+                                                Colors.white24,
+                                            valueColor:
+                                                const AlwaysStoppedAnimation<
+                                                        Color>(
+                                                    Colors.white),
+                                          ),
+                                        ),
+                                      ]),
+                                ),
+                              );
+                            }),
+                          Text('$total votes • tap to vote',
+                              style: const TextStyle(
+                                  color: Colors.white70, fontSize: 11.5)),
+                        ]);
+                  }),
                 if (data['type'] == 'sticker')
                   Text((data['text'] ?? '').toString(),
                       style: TextStyle(
@@ -1839,6 +1613,12 @@ class StoryRow extends StatelessWidget {
   const StoryRow({super.key, required this.me});
 
   Future<void> _addStory(BuildContext context) async {
+    if (!await featureEnabled('flagStories')) {
+      if (context.mounted) {
+        showToast(context, 'Stories are turned off by admin', error: true);
+      }
+      return;
+    }
     final captionC = TextEditingController();
     final pollC = TextEditingController();
     final pollAC = TextEditingController(text: 'Yes');
@@ -2022,6 +1802,7 @@ class StoryRow extends StatelessWidget {
             mentionC.text.trim().replaceFirst('@', '').toLowerCase(),
         'likes': <String>[],
         'closeFriendsOnly': closeOnly,
+        'hideFrom': prefStringList('hideStoryFrom'),
         'viewers': <String>[],
         'createdAt': Timestamp.fromDate(now),
         'expiresAt': Timestamp.fromDate(now.add(const Duration(hours: 24))),
@@ -2072,10 +1853,17 @@ class StoryRow extends StatelessWidget {
                   for (final d in bSnap.data?.docs ?? [])
                     d.data()['blockedUid'].toString()
                 };
+                final hideFrom =
+                    prefStringList('hideStoryFrom').toSet();
                 final visible = active.where((d) {
                   final data = d.data();
                   final uid = data['uid'].toString();
                   if (blocked.contains(uid)) return false;
+                  // Owner hid their story from me (their settings list).
+                  final ownerHide = List<String>.from(
+                      ((data['hideFrom'] as List?) ?? const []));
+                  if (ownerHide.contains(me.uid)) return false;
+                  if (hideFrom.contains(uid)) return false;
                   if (data['closeFriendsOnly'] == true &&
                       uid != me.uid &&
                       !me.isAdmin &&
