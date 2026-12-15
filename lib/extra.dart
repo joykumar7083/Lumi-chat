@@ -628,7 +628,7 @@ class _SwitchAccountPageState extends State<SwitchAccountPage> {
         'lastSeen': FieldValue.serverTimestamp(),
       });
     } catch (_) {}
-    await auth.signOut();
+    await lumiSignOut();
     if (mounted) Navigator.popUntil(context, (r) => r.isFirst);
   }
 
