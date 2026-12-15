@@ -11,7 +11,7 @@ class CountsRow extends StatelessWidget {
   const CountsRow({super.key, required this.uid, required this.me, this.owner});
 
   Widget _count(BuildContext context, String label,
-      Stream<QuerySnapshot<Map<String, dynamic>>> st,
+      Query<Map<String, dynamic>> countQuery,
       Stream<List<String>> ids,
       {required bool hideCount, required bool canOpen, int overrideCount = -1}) {
     return Expanded(
@@ -37,21 +37,13 @@ class CountsRow extends StatelessWidget {
                 Text(label,
                     style: const TextStyle(color: textDim, fontSize: 12.5)),
               ])
-            : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: st,
-                builder: (context, snap) => Column(
-                  children: [
-                    Text(overrideCount >= 0 ? formatCount(overrideCount) : '${snap.data?.docs.length ?? 0}',
-                        style: const TextStyle(
-                            color: textMain,
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 2),
-                    Text(label,
-                        style:
-                            const TextStyle(color: textDim, fontSize: 12.5)),
-                  ],
-                ),
+            : _CountValue(
+                // Keyed by profile+label so a different profile gets a
+                // fresh aggregation; override skips the query entirely.
+                key: ValueKey('count-$uid-$label'),
+                label: label,
+                query: countQuery,
+                overrideCount: overrideCount,
               ),
       ),
     );
@@ -101,11 +93,11 @@ class CountsRow extends StatelessWidget {
                       'Friends',
                       db
                           .collection('friendships')
-                          .where('users', arrayContains: uid)
-                          .snapshots(),
+                          .where('users', arrayContains: uid),
                       db
                           .collection('friendships')
                           .where('users', arrayContains: uid)
+                          .limit(100)
                           .snapshots()
                           .map((snap) => <String>[
                                 for (final d in snap.docs)
@@ -120,11 +112,11 @@ class CountsRow extends StatelessWidget {
                       'Followers',
                       db
                           .collection('follows')
-                          .where('followingUid', isEqualTo: uid)
-                          .snapshots(),
+                          .where('followingUid', isEqualTo: uid),
                       db
                           .collection('follows')
                           .where('followingUid', isEqualTo: uid)
+                          .limit(100)
                           .snapshots()
                           .map((snap) => <String>[
                                 for (final d in snap.docs)
@@ -138,11 +130,11 @@ class CountsRow extends StatelessWidget {
                       'Following',
                       db
                           .collection('follows')
-                          .where('followerUid', isEqualTo: uid)
-                          .snapshots(),
+                          .where('followerUid', isEqualTo: uid),
                       db
                           .collection('follows')
                           .where('followerUid', isEqualTo: uid)
+                          .limit(100)
                           .snapshots()
                           .map((snap) => <String>[
                                 for (final d in snap.docs)
@@ -157,6 +149,44 @@ class CountsRow extends StatelessWidget {
           },
         );
       },
+    );
+  }
+}
+
+/// Profile count via countOf() aggregation (no docs streamed).
+/// Future cached in State so rebuilds do not re-run it.
+class _CountValue extends StatefulWidget {
+  final String label;
+  final Query<Map<String, dynamic>> query;
+  final int overrideCount;
+  const _CountValue(
+      {super.key,
+      required this.label,
+      required this.query,
+      this.overrideCount = -1});
+  @override
+  State<_CountValue> createState() => _CountValueState();
+}
+
+class _CountValueState extends State<_CountValue> {
+  late final Future<int> _count = countOf(widget.query);
+
+  @override
+  Widget build(BuildContext context) {
+    Widget col(String value) => Column(children: [
+          Text(value,
+              style: const TextStyle(
+                  color: textMain, fontSize: 20, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 2),
+          Text(widget.label,
+              style: const TextStyle(color: textDim, fontSize: 12.5)),
+        ]);
+    if (widget.overrideCount >= 0) {
+      return col(formatCount(widget.overrideCount));
+    }
+    return FutureBuilder<int>(
+      future: _count,
+      builder: (context, snap) => col('${snap.data ?? 0}'),
     );
   }
 }
