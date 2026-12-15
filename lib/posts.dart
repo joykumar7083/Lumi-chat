@@ -10,6 +10,12 @@ part of 'main.dart';
 
 
 Future<void> createPostFlow(BuildContext context, AppUser me) async {
+  if (!await featureEnabled('flagPosts')) {
+    if (context.mounted) {
+      showToast(context, 'Posts are turned off by admin', error: true);
+    }
+    return;
+  }
   final captionC = TextEditingController();
   final collabC = TextEditingController();
   final musicTitleC = TextEditingController();
@@ -461,6 +467,18 @@ class PostCard extends StatefulWidget {
 class _PostCardState extends State<PostCard> {
   bool _heartPop = false;
   int _page = 0;
+  static final Set<String> _viewed = {};
+
+  @override
+  void initState() {
+    super.initState();
+    final d = widget.doc.data();
+    if (d['uid'] != widget.me.uid && !_viewed.contains(widget.doc.id)) {
+      _viewed.add(widget.doc.id);
+      widget.doc.reference
+          .update({'views': FieldValue.increment(1)}).catchError((_) {});
+    }
+  }
 
   Future<void> _toggleLike(Map<String, dynamic> d) async {
     final likes = List<String>.from(d['likes'] ?? const []);
@@ -516,34 +534,14 @@ class _PostCardState extends State<PostCard> {
                   color: card2,
                   onSelected: (v) async {
                     if (v == 'edit') {
-                      final c = TextEditingController(
-                          text: (d['caption'] ?? '').toString());
-                      final ok = await showCupertinoDialog<bool>(
-                        context: context,
-                        builder: (_) => CupertinoAlertDialog(
-                          title: const Text('Edit caption'),
-                          content: Padding(
-                            padding: const EdgeInsets.only(top: 12),
-                            child: CupertinoTextField(
-                                controller: c,
-                                placeholder: 'Caption',
-                                maxLines: 3),
-                          ),
-                          actions: [
-                            CupertinoDialogAction(
-                                onPressed: () =>
-                                    Navigator.pop(context, false),
-                                child: const Text('Cancel')),
-                            CupertinoDialogAction(
-                                onPressed: () =>
-                                    Navigator.pop(context, true),
-                                child: const Text('Save')),
-                          ],
-                        ),
-                      );
-                      if (ok == true) {
+                      final t = await lumiTextDialog(context,
+                          title: 'Edit caption',
+                          initial: (d['caption'] ?? '').toString(),
+                          hint: 'Caption',
+                          action: 'Save');
+                      if (t != null) {
                         await widget.doc.reference
-                            .update({'caption': c.text.trim()});
+                            .update({'caption': t.trim()});
                         if (context.mounted) {
                           showToast(context, 'Caption updated');
                         }
@@ -901,6 +899,16 @@ class _CommentsPageState extends State<CommentsPage> {
   Future<void> _send() async {
     final text = textC.text.trim();
     if (text.isEmpty) return;
+    final bad = await bannedWords();
+    final hit = bad.where((w) => text.toLowerCase().contains(w)).toList();
+    if (hit.isNotEmpty) {
+      if (mounted) {
+        showToast(context,
+            'Comment blocked: contains a banned word (${hit.first})',
+            error: true);
+      }
+      return;
+    }
     textC.clear();
     final parent = replyTo;
     setState(() => replyTo = null);
@@ -1069,7 +1077,17 @@ class _CommentsPageState extends State<CommentsPage> {
           stream:
               widget.postDoc.reference.collection('comments').snapshots(),
           builder: (context, snap) {
-            final all = [...(snap.data?.docs ?? [])]..sort((a, b) =>
+            final filterWords = prefStringList('commentFilter')
+                .map((w) => w.toLowerCase())
+                .toList();
+            final all = [...(snap.data?.docs ?? [])]
+                .where((d) => !filterWords.any((w) =>
+                    (d.data()['text'] ?? '')
+                        .toString()
+                        .toLowerCase()
+                        .contains(w)))
+                .toList()
+              ..sort((a, b) =>
                 ((a.data()['createdAt'] as Timestamp?)
                             ?.millisecondsSinceEpoch ??
                         0)
