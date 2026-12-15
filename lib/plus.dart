@@ -60,7 +60,7 @@ Future<void> notifyAdmins(AppUser from, String type, String text,
     {String targetId = ''}) async {
   try {
     final admins =
-        await db.collection('users').where('role', isEqualTo: 'admin').get();
+        await db.collection('users').where('role', isEqualTo: 'admin').limit(50).get();
     for (final a in admins.docs) {
       if (a.id == from.uid) continue;
       // Direct write (bypasses receiver mute/settings on purpose:
@@ -544,8 +544,16 @@ class _MailPageState extends State<MailPage> {
   Widget build(BuildContext context) {
     final me = widget.me;
     final stream = tab == 1
-        ? db.collection('mails').where('fromUid', isEqualTo: me.uid).snapshots()
-        : db.collection('mails').where('toUid', isEqualTo: me.uid).snapshots();
+        ? db
+            .collection('mails')
+            .where('fromUid', isEqualTo: me.uid)
+            .limit(50)
+            .snapshots()
+        : db
+            .collection('mails')
+            .where('toUid', isEqualTo: me.uid)
+            .limit(50)
+            .snapshots();
     return Scaffold(
       appBar: AppBar(
         backgroundColor: bg,
@@ -1154,7 +1162,7 @@ class PickUserPage extends StatelessWidget {
             style: TextStyle(color: textMain, fontWeight: FontWeight.w900)),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: db.collection('users').snapshots(),
+        stream: usersStream(),
         builder: (context, snap) {
           final users = (snap.data?.docs ?? [])
               .map(AppUser.fromDoc)
@@ -1185,8 +1193,12 @@ class MailUnreadBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream:
-          db.collection('mails').where('toUid', isEqualTo: me.uid).snapshots(),
+      stream: db
+          .collection('mails')
+          .where('toUid', isEqualTo: me.uid)
+          .where('read', isEqualTo: false)
+          .limit(50)
+          .snapshots(),
       builder: (context, snap) {
         final n = (snap.data?.docs ?? [])
             .where((d) =>
@@ -1685,18 +1697,26 @@ class AccountNotFoundPage extends StatelessWidget {
 }
 
 /// My activity summary (counts across the app).
-class MyActivityPage extends StatelessWidget {
+class MyActivityPage extends StatefulWidget {
   final AppUser me;
   const MyActivityPage({super.key, required this.me});
   @override
+  State<MyActivityPage> createState() => _MyActivityPageState();
+}
+
+class _MyActivityPageState extends State<MyActivityPage> {
+  AppUser get me => widget.me;
+  final Map<String, Future<int>> _counts = {};
+
+  @override
   Widget build(BuildContext context) {
     Widget count(String label, IconData icon, Color color,
-        Stream<QuerySnapshot<Map<String, dynamic>>> s) {
-      return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: s,
+        Query<Map<String, dynamic>> q) {
+      return FutureBuilder<int>(
+        future: _counts.putIfAbsent(label, () => countOf(q)),
         builder: (_, snap) => StatCard(
           label: label,
-          value: snap.hasData ? fmtCount(snap.data!.docs.length) : '...',
+          value: snap.hasData ? fmtCount(snap.data!) : '...',
           icon: icon,
           color: color,
         ),
@@ -1721,26 +1741,26 @@ class MyActivityPage extends StatelessWidget {
         childAspectRatio: 1.25,
         children: [
           count('Posts', CupertinoIcons.photo_fill, const Color(0xFFEC4899),
-              db.collection('posts').where('uid', isEqualTo: me.uid).snapshots()),
+              db.collection('posts').where('uid', isEqualTo: me.uid)),
           count('Stories', CupertinoIcons.circle_grid_hex_fill,
               const Color(0xFFF5C542),
-              db.collection('stories').where('uid', isEqualTo: me.uid).snapshots()),
+              db.collection('stories').where('uid', isEqualTo: me.uid)),
           count('Friends', CupertinoIcons.person_2_fill,
               const Color(0xFF2DD4BF),
-              db.collection('friendships').where('users', arrayContains: me.uid).snapshots()),
+              db.collection('friendships').where('users', arrayContains: me.uid)),
           count('Followers', CupertinoIcons.person_crop_circle,
               const Color(0xFF38BDF8),
-              db.collection('follows').where('followingUid', isEqualTo: me.uid).snapshots()),
+              db.collection('follows').where('followingUid', isEqualTo: me.uid)),
           count('Mail received', CupertinoIcons.mail, const Color(0xFFA78BFA),
-              db.collection('mails').where('toUid', isEqualTo: me.uid).snapshots()),
+              db.collection('mails').where('toUid', isEqualTo: me.uid)),
           count('Calls made', CupertinoIcons.phone_fill,
               const Color(0xFF22C55E),
-              db.collection('calls').where('callerId', isEqualTo: me.uid).snapshots()),
+              db.collection('calls').where('callerId', isEqualTo: me.uid)),
           count('Groups', CupertinoIcons.person_3_fill, purple,
-              db.collection('groups').where('members', arrayContains: me.uid).snapshots()),
+              db.collection('groups').where('members', arrayContains: me.uid)),
           count('Saved posts', CupertinoIcons.bookmark_fill,
               const Color(0xFFF59E0B),
-              db.collection('saves').where('uid', isEqualTo: me.uid).snapshots()),
+              db.collection('saves').where('uid', isEqualTo: me.uid)),
         ],
       ),
     );
