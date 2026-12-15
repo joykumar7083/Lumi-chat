@@ -40,15 +40,15 @@ class _SearchPageState extends State<SearchPage> {
                       child: CircularProgressIndicator(color: purple));
                 }
                 var users = snap.data!.docs
-                    .map(AppUser.fromDoc)
-                    .where((u) => u.uid != me.uid && !u.banned)
-                    .toList();
+                   .map(AppUser.fromDoc)
+                   .where((u) => u.uid != me.uid && !u.banned && !hiddenFromMe(u.uid))
+                   .toList();
                 if (query.isNotEmpty) {
                   users = users
-                      .where((u) =>
+                     .where((u) =>
                           u.name.toLowerCase().contains(query) ||
                           u.username.toLowerCase().contains(query))
-                      .toList();
+                     .toList();
                 }
                 users.sort((a, b) => a.name.compareTo(b.name));
                 if (users.isEmpty) {
@@ -121,14 +121,14 @@ class _ChatPageState extends State<ChatPage> {
   final Set<String> _seenMarked = {};
 
   DocumentReference<Map<String, dynamic>> get convRef => db
-      .collection('conversations')
-      .doc(convIdFor(widget.me.uid, widget.other.uid));
+     .collection('conversations')
+     .doc(convIdFor(widget.me.uid, widget.other.uid));
 
   @override
   void initState() {
     super.initState();
     textC.text = prefString(
-        'draft_${convIdFor(widget.me.uid, widget.other.uid)}');
+       'draft_${convIdFor(widget.me.uid, widget.other.uid)}');
     _ensureConversation();
   }
 
@@ -138,24 +138,27 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _ensureConversation() async {
     try {
       final existing = await convRef.get();
+      // Admin chats and friend chats are always accepted (legacy docs
+      // stuck on pending blocked messaging the admin / old accounts).
+      var friendOk = widget.me.isAdmin || widget.other.isAdmin;
+      try {
+        final friend = await db
+           .collection('friendships')
+           .doc(convIdFor(widget.me.uid, widget.other.uid))
+           .get();
+        if (friend.exists) friendOk = true;
+      } catch (_) {}
       if (!existing.exists) {
-        // Message requests: non-friends' first chat goes to requests.
-        var status = 'accepted';
-        try {
-          final friend = await db
-              .collection('friendships')
-              .doc(convIdFor(widget.me.uid, widget.other.uid))
-              .get();
-          if (!friend.exists && !widget.me.isAdmin) status = 'pending';
-        } catch (_) {}
+        var status = friendOk ? 'accepted' : 'pending';
         await convRef.set({
-          'participants': [widget.me.uid, widget.other.uid],
-          'requestStatus': status,
+         'participants': [widget.me.uid, widget.other.uid],
+         'requestStatus': status,
           if (status == 'pending') 'requestedBy': widget.me.uid,
         }, SetOptions(merge: true));
       } else {
         await convRef.set({
-          'participants': [widget.me.uid, widget.other.uid],
+         'participants': [widget.me.uid, widget.other.uid],
+          if (friendOk) 'requestStatus': 'accepted',
         }, SetOptions(merge: true));
       }
     } catch (_) {}
@@ -225,7 +228,7 @@ class _ChatPageState extends State<ChatPage> {
       if (hit.isNotEmpty) {
         if (mounted) {
           showToast(context,
-              'Message blocked: contains a banned word (${hit.first})',
+             'Message blocked: contains a banned word (${hit.first})',
               error: true);
         }
         return;
@@ -251,53 +254,53 @@ class _ChatPageState extends State<ChatPage> {
     // Conversation document first: the rules check its participants
     // before allowing a message to be created.
     await convRef.set({
-      'participants': [widget.me.uid, widget.other.uid],
+     'participants': [widget.me.uid, widget.other.uid],
     }, SetOptions(merge: true));
     final msgRef = await convRef.collection('messages').add({
-      'senderId': widget.me.uid,
-      'senderName': widget.me.name,
-      'text': text,
-      'type': type,
-      'imageUrl': imageUrl ?? '',
-      'audioUrl': audioUrl ?? '',
-      'durationSec': durationSec,
-      'vanish': _vanish,
-      'viewOnce': viewOnce,
-      'viewOnceOpenedBy': <String>[],
+     'senderId': widget.me.uid,
+     'senderName': widget.me.name,
+     'text': text,
+     'type': type,
+     'imageUrl': imageUrl ?? '',
+     'audioUrl': audioUrl ?? '',
+     'durationSec': durationSec,
+     'vanish': _vanish,
+     'viewOnce': viewOnce,
+     'viewOnceOpenedBy': <String>[],
       if (reply != null)
-        'replyTo': {
-          'id': rid ?? '',
-          'text': (reply['text'] ?? '').toString().isNotEmpty
+       'replyTo': {
+         'id': rid ?? '',
+         'text': (reply['text'] ?? '').toString().isNotEmpty
               ? reply['text'].toString()
               : reply['type'] == 'image'
-                  ? '📷 Photo'
-                  : '🎤 Voice message',
-          'senderName': (reply['senderName'] ??
+                  ? 'Photo'
+                  : 'Voice message',
+         'senderName': (reply['senderName'] ??
                   (reply['senderId'] == widget.me.uid
                       ? widget.me.name
                       : widget.other.name))
-              .toString(),
+             .toString(),
         },
-      'seenBy': [widget.me.uid],
+     'seenBy': [widget.me.uid],
       if (prefDouble('disappearHours') > 0)
-        'expireAt': Timestamp.fromDate(DateTime.now()
-            .add(Duration(hours: prefDouble('disappearHours').round()))),
-      'createdAt': FieldValue.serverTimestamp(),
+       'expireAt': Timestamp.fromDate(DateTime.now()
+           .add(Duration(hours: prefDouble('disappearHours').round()))),
+     'createdAt': FieldValue.serverTimestamp(),
     });
     final preview = viewOnce
-        ? '📷 View once photo'
+        ? 'View once photo'
         : type == 'image'
-            ? '📷 Photo'
+            ? 'Photo'
             : type == 'voice'
-                ? '🎤 Voice message'
+                ? 'Voice message'
                 : type == 'sticker'
                     ? 'Sticker $text'
                     : text;
     await convRef.set({
-      'participants': [widget.me.uid, widget.other.uid],
-      'lastMessage': preview,
-      'lastTime': FieldValue.serverTimestamp(),
-      'unread': {
+     'participants': [widget.me.uid, widget.other.uid],
+     'lastMessage': preview,
+     'lastTime': FieldValue.serverTimestamp(),
+     'unread': {
         widget.other.uid: FieldValue.increment(1),
         widget.me.uid: 0,
       },
@@ -308,8 +311,10 @@ class _ChatPageState extends State<ChatPage> {
     try {
       final c = await convRef.get();
       muted = List<String>.from(c.data()?['mutedBy'] ?? const [])
-          .contains(widget.other.uid);
+         .contains(widget.other.uid);
     } catch (_) {}
+    playSentSound();
+    if (prefBool('haptics')) HapticFeedback.lightImpact();
     if (!muted) {
       pushNotify(widget.other.uid, widget.me.name, preview,
           data: {'type': 'chat', 'chatUid': widget.me.uid},
@@ -342,15 +347,15 @@ class _ChatPageState extends State<ChatPage> {
               ? ((d['streakCount'] as num?)?.toInt() ?? 0)
               : 0;
           tx.update(convRef, {
-            'streakCount': prev + 1,
-            'streakDate': today,
-            'streakPendingDate': '',
-            'streakPendingUsers': <String>[],
+           'streakCount': prev + 1,
+           'streakDate': today,
+           'streakPendingDate': '',
+           'streakPendingUsers': <String>[],
           });
         } else {
           tx.update(convRef, {
-            'streakPendingDate': today,
-            'streakPendingUsers': pending,
+           'streakPendingDate': today,
+           'streakPendingUsers': pending,
           });
         }
       });
@@ -363,7 +368,7 @@ class _ChatPageState extends State<ChatPage> {
     try {
       final url = await runWithUploadProgress(
           context,
-          'Sending photo',
+         'Sending photo',
           (report) => pickAndUploadImage(
               kind: ImageCropKind.chat, onProgress: report));
       if (url != null && mounted) {
@@ -387,8 +392,8 @@ class _ChatPageState extends State<ChatPage> {
         action: 'Save');
     if (t != null) {
       await convRef.set({
-        'participants': [widget.me.uid, widget.other.uid],
-        'nicknames': {widget.me.uid: t.trim()},
+       'participants': [widget.me.uid, widget.other.uid],
+       'nicknames': {widget.me.uid: t.trim()},
       }, SetOptions(merge: true));
       if (mounted) showToast(context, 'Nickname saved');
     }
@@ -416,9 +421,9 @@ class _ChatPageState extends State<ChatPage> {
             final themeColor =
                 Color((conv['themeColor'] as num?)?.toInt() ?? 0xFF151A2E);
             final pinned = List<String>.from(conv['pinnedBy'] ?? const [])
-                .contains(me.uid);
+               .contains(me.uid);
             final mutedChat = List<String>.from(conv['mutedBy'] ?? const [])
-                .contains(me.uid);
+               .contains(me.uid);
             final streak = effectiveStreak(conv);
             final vanishOn = conv['vanishMode'] == true;
             if (_vanish != vanishOn) {
@@ -428,7 +433,7 @@ class _ChatPageState extends State<ChatPage> {
             }
             final chatLocked =
                 List<String>.from(conv['lockedBy'] ?? const [])
-                    .contains(me.uid);
+                   .contains(me.uid);
             return Scaffold(
               appBar: AppBar(
                 backgroundColor: themeColor,
@@ -462,10 +467,15 @@ class _ChatPageState extends State<ChatPage> {
                                         fontSize: 16,
                                         fontWeight: FontWeight.w700)),
                               ),
-                              if (streak > 0) ...[
+                              if (streak > 0)...[
                                 const SizedBox(width: 6),
-                                Text('🔥 $streak',
-                                    style: const TextStyle(fontSize: 13)),
+                                const Icon(Icons.local_fire_department,
+                                    color: Color(0xFFF97316), size: 14),
+                                Text('$streak',
+                                    style: const TextStyle(
+                                        color: Color(0xFFF97316),
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w800)),
                               ],
                             ]),
                             Text(
@@ -508,19 +518,19 @@ class _ChatPageState extends State<ChatPage> {
                             _setNickname(nickname);
                           } else if (v == 'pin') {
                             await convRef.set({
-                              'participants': [me.uid, other.uid],
-                              'pinnedBy': pinned
+                             'participants': [me.uid, other.uid],
+                             'pinnedBy': pinned
                                   ? FieldValue.arrayRemove([me.uid])
                                   : FieldValue.arrayUnion([me.uid]),
                             }, SetOptions(merge: true));
                             if (context.mounted) {
                               showToast(context,
-                                  pinned ? 'Chat unpinned' : 'Chat pinned 📌');
+                                  pinned ? 'Chat unpinned' : 'Chat pinned');
                             }
                           } else if (v == 'mute') {
                             await convRef.set({
-                              'participants': [me.uid, other.uid],
-                              'mutedBy': mutedChat
+                             'participants': [me.uid, other.uid],
+                             'mutedBy': mutedChat
                                   ? FieldValue.arrayRemove([me.uid])
                                   : FieldValue.arrayUnion([me.uid]),
                             }, SetOptions(merge: true));
@@ -529,7 +539,7 @@ class _ChatPageState extends State<ChatPage> {
                                   context,
                                   mutedChat
                                       ? 'Notifications on'
-                                      : 'Notifications muted 🔕');
+                                      : 'Notifications muted');
                             }
                           } else if (v == 'theme') {
                             final colors = <int>[
@@ -583,21 +593,30 @@ class _ChatPageState extends State<ChatPage> {
                             );
                             if (picked != null) {
                               await convRef.set({
-                                'participants': [me.uid, other.uid],
-                                'themeColor': picked,
+                               'participants': [me.uid, other.uid],
+                               'themeColor': picked,
                               }, SetOptions(merge: true));
                             }
+                          } else if (v == 'wallpaper') {
+                            await chatWallpaperFlow(context, me,
+                                convId: convRef.id);
+                          } else if (v == 'mail') {
+                            Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                    builder: (_) => ComposeMailPage(
+                                        me: me, toUser: other)));
                           } else if (v == 'vanish') {
                             await convRef.set({
-                              'participants': [me.uid, other.uid],
-                              'vanishMode': !vanishOn,
+                             'participants': [me.uid, other.uid],
+                             'vanishMode': !vanishOn,
                             }, SetOptions(merge: true));
                             if (context.mounted) {
                               showToast(
                                   context,
                                   vanishOn
                                       ? 'Vanish mode off'
-                                      : 'Vanish mode on ⏳');
+                                      : 'Vanish mode on');
                             }
                           } else if (v == 'lock') {
                             if (!chatLocked && !await hasChatPin()) {
@@ -612,8 +631,8 @@ class _ChatPageState extends State<ChatPage> {
                               unlockedChats.remove(convRef.id);
                             }
                             await convRef.set({
-                              'participants': [me.uid, other.uid],
-                              'lockedBy': chatLocked
+                             'participants': [me.uid, other.uid],
+                             'lockedBy': chatLocked
                                   ? FieldValue.arrayRemove([me.uid])
                                   : FieldValue.arrayUnion([me.uid]),
                             }, SetOptions(merge: true));
@@ -622,7 +641,7 @@ class _ChatPageState extends State<ChatPage> {
                                   context,
                                   chatLocked
                                       ? 'Chat lock removed'
-                                      : 'Chat locked 🔒');
+                                      : 'Chat locked');
                             }
                           } else if (v == 'search') {
                             Navigator.push(
@@ -632,16 +651,16 @@ class _ChatPageState extends State<ChatPage> {
                                         me: me, convId: convRef.id)));
                           } else if (v == 'export') {
                             final snap = await convRef
-                                .collection('messages')
-                                .orderBy('createdAt')
-                                .limit(500)
-                                .get();
+                               .collection('messages')
+                               .orderBy('createdAt')
+                               .limit(500)
+                               .get();
                             final buf = StringBuffer(
-                                'Lumi Chat export — ${other.name}\n\n');
+                               'Lumi Chat export — ${other.name}\n\n');
                             for (final d in snap.docs) {
                               final m = d.data();
                               buf.writeln(
-                                  '${m['senderName'] ?? ''}: ${(m['text'] ?? '').toString().isEmpty ? '[${m['type']}]' : m['text']}');
+                                 '${m['senderName'] ?? ''}: ${(m['text'] ?? '').toString().isEmpty ? '[${m['type']}]' : m['text']}');
                             }
                             await Clipboard.setData(
                                 ClipboardData(text: buf.toString()));
@@ -663,7 +682,7 @@ class _ChatPageState extends State<ChatPage> {
                                       leading: Icon(
                                           cur == h
                                               ? CupertinoIcons
-                                                  .checkmark_circle_fill
+                                                 .checkmark_circle_fill
                                               : CupertinoIcons.timer,
                                           color: accentColors.$1),
                                       title: Text(
@@ -705,8 +724,8 @@ class _ChatPageState extends State<ChatPage> {
                             } else {
                               final ok = await confirmDialog(
                                   context,
-                                  'Block ${other.name}?',
-                                  'They will not be able to message you.',
+                                 'Block ${other.name}?',
+                                 'They will not be able to message you.',
                                   action: 'Block',
                                   destructive: true);
                               if (ok) {
@@ -744,12 +763,20 @@ class _ChatPageState extends State<ChatPage> {
                               value: 'theme',
                               child: Text('Chat theme',
                                   style: TextStyle(color: textMain))),
+                          const PopupMenuItem(
+                              value: 'wallpaper',
+                              child: Text('Chat wallpaper (photo)',
+                                  style: TextStyle(color: textMain))),
+                          const PopupMenuItem(
+                              value: 'mail',
+                              child: Text('Send mail',
+                                  style: TextStyle(color: textMain))),
                           PopupMenuItem(
                               value: 'vanish',
                               child: Text(
                                   vanishOn
                                       ? 'Turn off vanish mode'
-                                      : 'Vanish mode ⏳',
+                                      : 'Vanish mode',
                                   style:
                                       const TextStyle(color: textMain))),
                           PopupMenuItem(
@@ -757,7 +784,7 @@ class _ChatPageState extends State<ChatPage> {
                               child: Text(
                                   chatLocked
                                       ? 'Remove chat lock'
-                                      : 'Lock chat 🔒',
+                                      : 'Lock chat',
                                   style:
                                       const TextStyle(color: textMain))),
                           const PopupMenuItem(
@@ -792,7 +819,7 @@ class _ChatPageState extends State<ChatPage> {
                 ],
               ),
               body: Container(
-                color: chatWallpaperColor(),
+                decoration: chatWallpaperDecoration(conv, me.uid),
                 child: Column(children: [
                 if ((conv['pinnedText'] ?? '').toString().isNotEmpty)
                   Container(
@@ -806,7 +833,7 @@ class _ChatPageState extends State<ChatPage> {
                       const SizedBox(width: 9),
                       Expanded(
                         child: Text(
-                            'Pinned: ${conv['pinnedText']}',
+                           'Pinned: ${conv['pinnedText']}',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
@@ -834,7 +861,7 @@ class _ChatPageState extends State<ChatPage> {
                       SizedBox(width: 9),
                       Expanded(
                         child: Text(
-                            'Vanish mode on — messages disappear after being seen and leaving the chat',
+                           'Vanish mode on — messages disappear after being seen and leaving the chat',
                             style: TextStyle(
                                 color: Colors.white70, fontSize: 12.5)),
                       ),
@@ -846,17 +873,17 @@ class _ChatPageState extends State<ChatPage> {
                           child: CircularProgressIndicator(color: purple))
                       : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                     stream: convRef
-                        .collection('messages')
-                        .orderBy('createdAt', descending: true)
-                        .limit(200)
-                        .snapshots(),
+                       .collection('messages')
+                       .orderBy('createdAt', descending: true)
+                       .limit(200)
+                       .snapshots(),
                     builder: (context, snap) {
                       if (snap.hasError) {
                         return const EmptyState(
                           icon: CupertinoIcons.exclamationmark_triangle,
                           title: 'Could not load messages',
                           subtitle:
-                              'Close this chat and open it again. If it keeps happening, check the Firestore rules.',
+                             'Close this chat and open it again. If it keeps happening, check the Firestore rules.',
                         );
                       }
                       if (!snap.hasData) {
@@ -879,7 +906,7 @@ class _ChatPageState extends State<ChatPage> {
                             !_seenMarked.contains(d.id)) {
                           _seenMarked.add(d.id);
                           d.reference.update({
-                            'seenBy': FieldValue.arrayUnion([me.uid])
+                           'seenBy': FieldValue.arrayUnion([me.uid])
                           }).catchError((_) {});
                         }
                       }
@@ -898,13 +925,17 @@ class _ChatPageState extends State<ChatPage> {
                           final d = docs[i].data();
                           final seen =
                               List<String>.from(d['seenBy'] ?? const [])
-                                  .contains(other.uid);
+                                 .contains(other.uid);
+                          final lastOwn = docs.indexWhere(
+                              (x) => x.data()['senderId'] == me.uid);
                           return MessageBubble(
                             me: me,
                             data: d,
                             docRef: docs[i].reference,
                             seen: seen,
                             showSeen: true,
+                            isLastOwn: i == lastOwn,
+                            otherUser: other,
                             onReply: (data, id) => setState(() {
                               replyData = data;
                               replyId = id;
@@ -930,15 +961,15 @@ class _ChatPageState extends State<ChatPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                  'Replying to ${(replyData!['senderName'] ?? (replyData!['senderId'] == me.uid ? me.name : other.name)).toString()}',
+                                 'Replying to ${(replyData!['senderName'] ?? (replyData!['senderId'] == me.uid ? me.name : other.name)).toString()}',
                                   style: const TextStyle(
                                       color: purple,
                                       fontSize: 12,
                                       fontWeight: FontWeight.w700)),
                               Text(
                                   (replyData!['text'] ?? '')
-                                          .toString()
-                                          .isNotEmpty
+                                         .toString()
+                                         .isNotEmpty
                                       ? replyData!['text'].toString()
                                       : 'Attachment',
                                   maxLines: 1,
@@ -979,7 +1010,7 @@ class _ChatPageState extends State<ChatPage> {
                               child: Text(
                                   iBlocked
                                       ? 'You blocked ${other.name}. Unblock to message.'
-                                      : 'You cannot message this user.',
+                                      : 'This account is unavailable.',
                                   style: const TextStyle(color: textDim)),
                             ),
                             if (iBlocked)
@@ -1008,8 +1039,8 @@ class _ChatPageState extends State<ChatPage> {
                                   : () async {
                                       final ok = await confirmDialog(
                                           context,
-                                          'View once photo 👁️',
-                                          'The photo can be opened only once, then it disappears.',
+                                         'View once photo',
+                                         'The photo can be opened only once, then it disappears.',
                                           action: 'Choose photo');
                                       if (ok) _imageTap(viewOnce: true);
                                     },
@@ -1043,6 +1074,12 @@ class _ChatPageState extends State<ChatPage> {
                               child: TextField(
                                 controller: textC,
                                 onChanged: _onTextChanged,
+                                textInputAction: prefBool('enterToSend', def: false)
+                                    ? TextInputAction.send
+                                    : TextInputAction.newline,
+                                onSubmitted: prefBool('enterToSend', def: false)
+                                    ? (_) => _send()
+                                    : null,
                                 style: const TextStyle(color: textMain),
                                 minLines: 1,
                                 maxLines: 4,
