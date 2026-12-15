@@ -581,70 +581,144 @@ Future<void> rememberAccountEmail(String email) async {
   } catch (_) {}
 }
 
-class SwitchAccountPage extends StatelessWidget {
+class SwitchAccountPage extends StatefulWidget {
   final AppUser me;
   const SwitchAccountPage({super.key, required this.me});
   @override
+  State<SwitchAccountPage> createState() => _SwitchAccountPageState();
+}
+
+class _SwitchAccountPageState extends State<SwitchAccountPage> {
+  bool busy = false;
+
+  Future<void> _switchTo(SavedAccount a) async {
+    if (busy) return;
+    setState(() => busy = true);
+    justSignedInFresh = true;
+    try {
+      try {
+        await db.collection('users').doc(widget.me.uid).update({
+          'online': false,
+          'lastSeen': FieldValue.serverTimestamp(),
+        });
+      } catch (_) {}
+      // Firebase replaces the current user; no password prompt needed
+      // because the credential came from secure storage.
+      await auth.signInWithEmailAndPassword(
+          email: a.email, password: a.password);
+      if (mounted) Navigator.popUntil(context, (r) => r.isFirst);
+    } catch (_) {
+      justSignedInFresh = false;
+      if (mounted) {
+        showToast(context,
+            'Saved login failed - password may have changed. '
+            'Log in manually to save it again.',
+            error: true);
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _addAccount() async {
+    pendingLoginEmail = null;
+    try {
+      await db.collection('users').doc(widget.me.uid).update({
+        'online': false,
+        'lastSeen': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+    await auth.signOut();
+    if (mounted) Navigator.popUntil(context, (r) => r.isFirst);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final me = widget.me;
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: bg,
-        elevation: 0,
-        leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
-          onPressed: () => Navigator.pop(context),
-        ),
-        title: const Text('Switch account',
-            style: TextStyle(color: textMain, fontWeight: FontWeight.w700)),
-      ),
-      body: FutureBuilder<List<String>>(
-        future: savedAccountEmails(),
+      appBar: lumiAppBar(context, 'Switch account'),
+      body: FutureBuilder<List<SavedAccount>>(
+        future: savedAccounts(),
         builder: (context, snap) {
-          final emails = snap.data ?? [];
+          final accounts = snap.data ?? [];
           return ListView(padding: const EdgeInsets.all(20), children: [
             const Text(
-               'Saved accounts on this phone. Switching signs you out — '
-               'you will need that account\'s password to sign back in.',
+                'Accounts saved on this device switch instantly, '
+                'without a password. Save an account by ticking '
+                '"Save this device" when you log in.',
                 style: TextStyle(color: textDim, height: 1.5)),
             const SizedBox(height: 18),
-            for (final e in emails)
-              Container(
-                margin: const EdgeInsets.only(bottom: 10),
-                decoration: BoxDecoration(
-                    color: card, borderRadius: BorderRadius.circular(18)),
-                child: ListTile(
-                  leading: const CircleAvatar(
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(
+                  color: card,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: purple.withValues(alpha: 0.5))),
+              child: ListTile(
+                leading: Avatar(user: me, size: 46),
+                title: NameWithBadge(user: me, fontSize: 16),
+                subtitle: Text('@${me.username} - current account',
+                    style: const TextStyle(color: textDim)),
+                trailing: const Icon(CupertinoIcons.checkmark_circle_fill,
+                    color: Color(0xFF22C55E)),
+              ),
+            ),
+            for (final a in accounts)
+              if (a.username != me.username)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  decoration: BoxDecoration(
+                      color: card,
+                      borderRadius: BorderRadius.circular(18),
+                      border:
+                          Border.all(color: const Color(0xFF232B4D))),
+                  child: ListTile(
+                    leading: CircleAvatar(
                       backgroundColor: card2,
-                      child:
-                          Icon(CupertinoIcons.person_fill, color: purple)),
-                  title: Text(e, style: const TextStyle(color: textMain)),
-                  trailing: const Icon(CupertinoIcons.chevron_right,
-                      color: textDim, size: 18),
-                  onTap: () async {
-                    pendingLoginEmail = e;
-                    try {
-                      await db.collection('users').doc(me.uid).update({
-                       'online': false,
-                       'lastSeen': FieldValue.serverTimestamp(),
-                      });
-                    } catch (_) {}
-                    await auth.signOut();
-                    if (context.mounted) {
-                      Navigator.popUntil(context, (r) => r.isFirst);
-                    }
-                  },
+                      backgroundImage: a.photoUrl.isNotEmpty
+                          ? NetworkImage(a.photoUrl)
+                          : null,
+                      child: a.photoUrl.isEmpty
+                          ? const Icon(CupertinoIcons.person_fill,
+                              color: purple)
+                          : null,
+                    ),
+                    title: Text(a.name.isNotEmpty ? a.name : a.email,
+                        style: const TextStyle(color: textMain)),
+                    subtitle: Text(
+                        a.username.isNotEmpty ? '@${a.username}' : a.email,
+                        style: const TextStyle(color: textDim)),
+                    trailing: IconButton(
+                      icon: const Icon(CupertinoIcons.trash_fill,
+                          color: textDim, size: 19),
+                      tooltip: 'Remove saved account',
+                      onPressed: () async {
+                        final ok = await lumiConfirm(
+                            context,
+                            'Remove saved account?',
+                            '${a.email} will need its password next time.',
+                            action: 'Remove',
+                            destructive: true);
+                        if (ok) {
+                          await removeSavedAccount(a.email);
+                          if (mounted) setState(() {});
+                        }
+                      },
+                    ),
+                    onTap: busy ? null : () => _switchTo(a),
+                  ),
                 ),
+            if (accounts.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 14),
+                child: Text(
+                    'No saved accounts yet. Log in to another account '
+                    'with "Save this device" ticked.',
+                    style: TextStyle(color: textDim, height: 1.5)),
               ),
             const SizedBox(height: 8),
             GradientButton(
-                label: 'Add account',
-                onTap: () async {
-                  pendingLoginEmail = null;
-                  await auth.signOut();
-                  if (context.mounted) {
-                    Navigator.popUntil(context, (r) => r.isFirst);
-                  }
-                }),
+                label: 'Add account', loading: busy, onTap: _addAccount),
           ]);
         },
       ),
