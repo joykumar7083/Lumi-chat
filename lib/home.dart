@@ -30,8 +30,7 @@ class _HomePageState extends State<HomePage> {
       if (me.isAdmin) (CupertinoIcons.shield_fill, 'Admin'),
     ];
     return Scaffold(
-      body: IncomingCallWatcher(
-          me: me, child: IndexedStack(index: tab, children: pages)),
+      body: IndexedStack(index: tab, children: pages),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
           color: Color(0xF2151A2E),
