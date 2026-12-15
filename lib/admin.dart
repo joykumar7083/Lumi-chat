@@ -25,7 +25,7 @@ Future<void> adminLog(AppUser me, String action, String target) async {
 /// flagSignup, default ON). Entry points check this before proceeding.
 Future<bool> featureEnabled(String key) async {
   try {
-    final d = await db.collection('config').doc('app').get();
+    final d = await configStream().first;
     return d.data()?[key] != false;
   } catch (_) {
     return true;
@@ -34,7 +34,7 @@ Future<bool> featureEnabled(String key) async {
 
 Future<List<String>> bannedWords() async {
   try {
-    final d = await db.collection('config').doc('app').get();
+    final d = await configStream().first;
     return List<String>.from(d.data()?['bannedWords'] ?? const [])
        .map((e) => e.toLowerCase())
        .toList();
@@ -70,27 +70,32 @@ Future<void> deleteGroupWithMessages(String gid) async {
   await ref.delete();
 }
 
-class AdminPage extends StatelessWidget {
+class AdminPage extends StatefulWidget {
   final AppUser me;
   const AdminPage({super.key, required this.me});
+  @override
+  State<AdminPage> createState() => _AdminPageState();
+}
+
+class _AdminPageState extends State<AdminPage> {
+  AppUser get me => widget.me;
+
+  // Dashboard stats are on-demand count() aggregations (1 read each),
+  // fetched once and cached here; the refresh button clears the cache.
+  // No collection snapshot streams are opened for stats any more.
+  final Map<String, Future<int>> _counts = {};
 
   Widget _countCard(BuildContext context, String label, IconData icon,
-      Color color, Stream<QuerySnapshot<Map<String, dynamic>>> stream,
-      {VoidCallback? onTap, bool Function(Map<String, dynamic>)? where}) {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: stream,
-      builder: (context, snap) {
-        var n = snap.data?.docs.length ?? 0;
-        if (where != null && snap.data != null) {
-          n = snap.data!.docs.where((d) => where(d.data())).length;
-        }
-        return StatCard(
-            label: label,
-            value: snap.hasData ? fmtCount(n) : '…',
-            icon: icon,
-            color: color,
-            onTap: onTap);
-      },
+      Color color, Query<Map<String, dynamic>> query,
+      {VoidCallback? onTap}) {
+    return FutureBuilder<int>(
+      future: _counts.putIfAbsent(label, () => countOf(query)),
+      builder: (context, snap) => StatCard(
+          label: label,
+          value: snap.hasData ? fmtCount(snap.data!) : '…',
+          icon: icon,
+          color: color,
+          onTap: onTap),
     );
   }
 
@@ -126,6 +131,11 @@ class AdminPage extends StatelessWidget {
                         style: const TextStyle(color: textDim)),
                   ]),
             ),
+            IconButton(
+              icon: const Icon(CupertinoIcons.refresh, color: purple),
+              tooltip: 'Refresh stats',
+              onPressed: () => setState(_counts.clear),
+            ),
             Avatar(user: me, size: 48),
           ]),
           const SectionTitle('Overview', subtitle: 'Tap a card to manage'),
@@ -138,65 +148,74 @@ class AdminPage extends StatelessWidget {
             childAspectRatio: 1.28,
             children: [
               _countCard(context, 'Total users',
-                  CupertinoIcons.person_2_fill, purple,
-                  db.collection('users').snapshots(),
+                  CupertinoIcons.person_2_fill, purple, db.collection('users'),
                   onTap: () => go(AdminUsersPage(me: me))),
-              _countCard(context, 'Online now',
-                  CupertinoIcons.circle_fill, const Color(0xFF22C55E),
-                  db.collection('users').snapshots(),
-                  where: (d) => d['online'] == true,
+              _countCard(
+                  context,
+                  'Online now',
+                  CupertinoIcons.circle_fill,
+                  const Color(0xFF22C55E),
+                  db.collection('users').where('online', isEqualTo: true),
                   onTap: () =>
                       go(AdminUsersPage(me: me, initialFilter: 'online'))),
-              _countCard(context, 'Banned users', CupertinoIcons.nosign,
-                  const Color(0xFFFF6B6B), db.collection('users').snapshots(),
-                  where: (d) => d['banned'] == true,
+              _countCard(
+                  context,
+                  'Banned users',
+                  CupertinoIcons.nosign,
+                  const Color(0xFFFF6B6B),
+                  db.collection('users').where('banned', isEqualTo: true),
                   onTap: () =>
                       go(AdminUsersPage(me: me, initialFilter: 'banned'))),
               _countCard(context, 'Total posts', CupertinoIcons.photo_fill,
-                  const Color(0xFFEC4899), db.collection('posts').snapshots(),
+                  const Color(0xFFEC4899), db.collection('posts'),
                   onTap: () => go(AdminContentPage(me: me, tab: 0))),
               _countCard(
                   context,
-                 'Active stories',
+                  'Active stories',
                   CupertinoIcons.circle_grid_hex_fill,
                   const Color(0xFFF5C542),
-                  db.collection('stories').snapshots(),
-                  where: (d) {
-                    final exp = d['expiresAt'] as Timestamp?;
-                    return exp == null ||
-                        exp.toDate().isAfter(DateTime.now());
-                  },
+                  db.collection('stories').where('expiresAt',
+                      isGreaterThan: Timestamp.now()),
                   onTap: () => go(AdminContentPage(me: me, tab: 1))),
-              _countCard(context, 'Groups',
-                  CupertinoIcons.person_3_fill, const Color(0xFF38BDF8),
-                  db.collection('groups').snapshots(),
+              _countCard(context, 'Groups', CupertinoIcons.person_3_fill,
+                  const Color(0xFF38BDF8), db.collection('groups'),
                   onTap: () => go(AdminContentPage(me: me, tab: 2))),
               _countCard(context, 'Channels', CupertinoIcons.speaker_2_fill,
-                  const Color(0xFF2DD4BF), db.collection('channels').snapshots(),
+                  const Color(0xFF2DD4BF), db.collection('channels'),
                   onTap: () => go(AdminContentPage(me: me, tab: 3))),
-              _countCard(context, 'Calls today', CupertinoIcons.phone_fill,
+              _countCard(
+                  context,
+                  'Calls today',
+                  CupertinoIcons.phone_fill,
                   const Color(0xFFA78BFA),
                   db
-                     .collection('calls')
-                     .where('createdAt', isGreaterThanOrEqualTo: dayStart)
-                     .snapshots()),
-              _countCard(context, 'Reports pending',
-                  CupertinoIcons.flag_fill, const Color(0xFFFF6B6B),
-                  db.collection('reports').snapshots(),
-                  where: (d) => (d['status'] ?? 'pending') == 'pending',
+                      .collection('calls')
+                      .where('createdAt', isGreaterThanOrEqualTo: dayStart)),
+              _countCard(
+                  context,
+                  'Reports pending',
+                  CupertinoIcons.flag_fill,
+                  const Color(0xFFFF6B6B),
+                  db
+                      .collection('reports')
+                      .where('status', isEqualTo: 'pending'),
                   onTap: () => go(AdminQueuesPage(me: me, tab: 0))),
               _countCard(context, 'Verified pending',
                   CupertinoIcons.checkmark_seal_fill,
-                  const Color(0xFF38BDF8),
-                  db.collection('verifiedRequests').snapshots(),
+                  const Color(0xFF38BDF8), db.collection('verifiedRequests'),
                   onTap: () => go(AdminQueuesPage(me: me, tab: 1))),
-              _countCard(context, 'Ban appeals', CupertinoIcons.hand_raised_fill,
-                  const Color(0xFFF5C542), db.collection('appeals').snapshots(),
+              _countCard(context, 'Ban appeals',
+                  CupertinoIcons.hand_raised_fill, const Color(0xFFF5C542),
+                  db.collection('appeals'),
                   onTap: () => go(AdminQueuesPage(me: me, tab: 2))),
-              _countCard(context, 'Premium / VIP', CupertinoIcons.star_fill,
-                  const Color(0xFFF5C542), db.collection('users').snapshots(),
-                  where: (d) =>
-                      d['badge'] == 'premium' || d['badge'] == 'vip',
+              _countCard(
+                  context,
+                  'Premium / VIP',
+                  CupertinoIcons.star_fill,
+                  const Color(0xFFF5C542),
+                  db
+                      .collection('users')
+                      .where('badge', whereIn: ['premium', 'vip']),
                   onTap: () =>
                       go(AdminUsersPage(me: me, initialFilter: 'premium'))),
             ],
@@ -503,7 +522,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
         ),
         Expanded(
           child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: db.collection('users').snapshots(),
+            stream: usersStream(),
             builder: (context, snap) {
               if (!snap.hasData) {
                 return const Center(
@@ -583,10 +602,18 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
   }
 }
 
-class AdminUserDetailPage extends StatelessWidget {
+class AdminUserDetailPage extends StatefulWidget {
   final AppUser me;
   final String uid;
   const AdminUserDetailPage({super.key, required this.me, required this.uid});
+  @override
+  State<AdminUserDetailPage> createState() => _AdminUserDetailPageState();
+}
+
+class _AdminUserDetailPageState extends State<AdminUserDetailPage> {
+  AppUser get me => widget.me;
+  String get uid => widget.uid;
+  final Map<String, Future<int>> _counts = {};
 
   DocumentReference<Map<String, dynamic>> get ref =>
       db.collection('users').doc(uid);
@@ -602,12 +629,12 @@ class AdminUserDetailPage extends StatelessWidget {
     }
   }
 
-  Widget _count(String label, Stream<QuerySnapshot<Map<String, dynamic>>> s) {
+  Widget _count(String label, Query<Map<String, dynamic>> q) {
     return Expanded(
-      child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: s,
+      child: FutureBuilder<int>(
+        future: _counts.putIfAbsent(label, () => countOf(q)),
         builder: (_, snap) => Column(children: [
-          Text(snap.hasData ? fmtCount(snap.data!.docs.length) : '…',
+          Text(snap.hasData ? fmtCount(snap.data!) : '…',
               style: const TextStyle(
                   color: textMain, fontSize: 20, fontWeight: FontWeight.w900)),
           Text(label, style: const TextStyle(color: textDim, fontSize: 12)),
@@ -663,25 +690,22 @@ class AdminUserDetailPage extends StatelessWidget {
                   const SizedBox(height: 16),
                   Row(children: [
                     _count('Posts',
-                        db.collection('posts').where('uid', isEqualTo: uid).snapshots()),
+                        db.collection('posts').where('uid', isEqualTo: uid)),
                     _count(
                        'Friends',
                         db
                            .collection('friendships')
-                           .where('users', arrayContains: uid)
-                           .snapshots()),
+                           .where('users', arrayContains: uid)),
                     _count(
                        'Followers',
                         db
                            .collection('follows')
-                           .where('followingUid', isEqualTo: uid)
-                           .snapshots()),
+                           .where('followingUid', isEqualTo: uid)),
                     _count(
                        'Following',
                         db
                            .collection('follows')
-                           .where('followerUid', isEqualTo: uid)
-                           .snapshots()),
+                           .where('followerUid', isEqualTo: uid)),
                   ]),
                   const SizedBox(height: 14),
                   Wrap(spacing: 8, runSpacing: 8, children: [
@@ -1171,11 +1195,9 @@ class AdminUserDetailPage extends StatelessWidget {
                       onTap: () async {
                         Future<int> count(String col, String field) async {
                           try {
-                            final q = await db
+                            return await countOf(db
                                 .collection(col)
-                                .where(field, isEqualTo: uid)
-                                .get();
-                            return q.docs.length;
+                                .where(field, isEqualTo: uid));
                           } catch (_) {
                             return 0;
                           }
@@ -1443,7 +1465,13 @@ class _AdminContentPageState extends State<AdminContentPage> {
     switch (tab) {
       case 0:
         return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: db.collection('posts').snapshots(),
+          stream: widget.onlyUid.isNotEmpty
+              ? db
+                  .collection('posts')
+                  .where('uid', isEqualTo: widget.onlyUid)
+                  .limit(50)
+                  .snapshots()
+              : postsStream(),
           builder: (context, snap) {
             var docs = [...(snap.data?.docs ?? [])];
             if (widget.onlyUid.isNotEmpty) {
@@ -1489,7 +1517,7 @@ class _AdminContentPageState extends State<AdminContentPage> {
         );
       case 1:
         return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: db.collection('stories').snapshots(),
+          stream: storiesStream(),
           builder: (context, snap) {
             final docs = [...(snap.data?.docs ?? [])]
                .where((d) =>
@@ -1529,7 +1557,7 @@ class _AdminContentPageState extends State<AdminContentPage> {
         );
       case 2:
         return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: db.collection('groups').snapshots(),
+          stream: db.collection('groups').limit(50).snapshots(),
           builder: (context, snap) {
             final docs = [...(snap.data?.docs ?? [])]
                .where((d) => _match((d.data()['name'] ?? '').toString()))
@@ -1573,7 +1601,7 @@ class _AdminContentPageState extends State<AdminContentPage> {
         );
       case 3:
         return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: db.collection('channels').snapshots(),
+          stream: db.collection('channels').limit(50).snapshots(),
           builder: (context, snap) {
             final docs = [...(snap.data?.docs ?? [])]
                .where((d) => _match((d.data()['name'] ?? '').toString()))
@@ -1609,7 +1637,7 @@ class _AdminContentPageState extends State<AdminContentPage> {
         );
       default:
         return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: db.collection('announcements').snapshots(),
+          stream: db.collection('announcements').limit(50).snapshots(),
           builder: (context, snap) {
             final docs = [...(snap.data?.docs ?? [])]
                .where((d) => _match((d.data()['text'] ?? '').toString()))
@@ -1730,7 +1758,7 @@ class AdminAppealsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: db.collection('appeals').snapshots(),
+      stream: db.collection('appeals').limit(50).snapshots(),
       builder: (context, snap) {
         final docs = snap.data?.docs ?? [];
         if (docs.isEmpty) {
@@ -1801,7 +1829,7 @@ class AdminAppControl extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: db.collection('config').doc('app').snapshots(),
+      stream: configStream(),
       builder: (context, snap) {
         final cfg = snap.data?.data() ?? <String, dynamic>{};
         Future<void> setCfg(Map<String, dynamic> v, String log) async {
@@ -1832,7 +1860,7 @@ class AdminAppControl extends StatelessWidget {
             MenuRow(
                 icon: CupertinoIcons.info_circle_fill,
                 title: 'Current version',
-                subtitle: 'Lumi Chat v$appVersionName ($appVersionCode)'),
+                subtitle: 'Lumi Chat v$realVersionName ($realVersionCode)'),
             toggle('Maintenance mode', 'Block non-admin users', 'maintenance'),
             toggle('Force update', 'Users must update to continue',
                'forceUpdate'),
@@ -2215,7 +2243,11 @@ class AdminLogPage extends StatelessWidget {
             style: TextStyle(color: textMain, fontWeight: FontWeight.w900)),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: db.collection('adminLogs').snapshots(),
+        stream: db
+            .collection('adminLogs')
+            .orderBy('createdAt', descending: true)
+            .limit(50)
+            .snapshots(),
         builder: (context, snap) {
           final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
               ((b.data()['createdAt'] as Timestamp?)
@@ -2233,7 +2265,7 @@ class AdminLogPage extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 26),
             children: [
-              for (final d in docs.take(200))
+              for (final d in docs)
                 Container(
                   margin: const EdgeInsets.only(bottom: 9),
                   child: GlowCard(
