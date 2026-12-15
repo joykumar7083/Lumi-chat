@@ -459,7 +459,7 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
 
   Future<void> _toggleMute(bool muted) async {
     await convRef.set({
-      'participants': [me.uid, widget.other.uid],
+      'participants': sortedPair(me.uid, widget.other.uid),
       'mutedBy': muted
           ? FieldValue.arrayRemove([me.uid])
           : FieldValue.arrayUnion([me.uid]),
@@ -489,7 +489,7 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
                   GestureDetector(
                     onTap: () async {
                       await convRef.set({
-                        'participants': [me.uid, other.uid],
+                        'participants': sortedPair(me.uid, other.uid),
                         'themeColor': c,
                       }, SetOptions(merge: true));
                       if (context.mounted) Navigator.pop(context);
@@ -688,7 +688,7 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
             title: pinned ? 'Unpin chat' : 'Pin chat',
             onTap: () async {
               await convRef.set({
-                'participants': [me.uid, other.uid],
+                'participants': sortedPair(me.uid, other.uid),
                 'pinnedBy': pinned
                     ? FieldValue.arrayRemove([me.uid])
                     : FieldValue.arrayUnion([me.uid]),
@@ -705,7 +705,7 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
             subtitle: 'Messages disappear after being seen',
             onTap: () async {
               await convRef.set({
-                'participants': [me.uid, other.uid],
+                'participants': sortedPair(me.uid, other.uid),
                 'vanishMode': !vanishOn,
               }, SetOptions(merge: true));
               if (context.mounted) Navigator.pop(context);
@@ -768,7 +768,7 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
         action: 'Save');
     if (t != null) {
       await convRef.set({
-        'participants': [me.uid, widget.other.uid],
+        'participants': sortedPair(me.uid, widget.other.uid),
         'nicknames': {me.uid: t.trim()},
       }, SetOptions(merge: true));
       if (mounted) showToast(context, 'Nickname saved');
