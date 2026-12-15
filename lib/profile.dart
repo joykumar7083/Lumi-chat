@@ -453,9 +453,15 @@ class UserProfilePage extends StatelessWidget {
   final AppUser me;
   final AppUser other;
   const UserProfilePage({super.key, required this.me, required this.other});
+  static final Set<String> _viewCounted = {};
 
   @override
   Widget build(BuildContext context) {
+    if (me.uid != other.uid && !_viewCounted.contains(other.uid)) {
+      _viewCounted.add(other.uid);
+      db.collection('users').doc(other.uid).update(
+          {'profileViews': FieldValue.increment(1)}).catchError((_) {});
+    }
     return Scaffold(
       appBar: AppBar(
         backgroundColor: bg,
@@ -486,6 +492,28 @@ class UserProfilePage extends StatelessWidget {
                         textAlign: TextAlign.center,
                         style:
                             const TextStyle(color: textMain, height: 1.45))),
+              ],
+              if (u.birthday.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Center(
+                    child: Text('🎂 Birthday: ${u.birthday}',
+                        style: const TextStyle(color: textDim))),
+              ],
+              if (u.profileLink.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Center(
+                  child: GestureDetector(
+                    onTap: () => launchUrl(
+                        Uri.parse(u.profileLink.startsWith('http')
+                            ? u.profileLink
+                            : 'https://${u.profileLink}'),
+                        mode: LaunchMode.externalApplication),
+                    child: Text('🔗 ${u.profileLink}',
+                        style: TextStyle(
+                            color: accentColors.$1,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                ),
               ],
               MutualFriendsLabel(me: me, other: u),
               const SizedBox(height: 22),
