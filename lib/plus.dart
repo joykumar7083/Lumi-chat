@@ -1261,7 +1261,7 @@ class _SoundSettingsSectionState extends State<SoundSettingsSection> {
                       icon: const Icon(CupertinoIcons.play_circle_fill,
                           color: purple),
                       onPressed: () =>
-                          loop ? _playAssetLoop(o.$1) : playTone(o.$1),
+                          loop ? _playToneLoop(o.$1) : playTone(o.$1),
                     ),
               onTap: () async {
                 await setSetting(me, key, o.$1);
