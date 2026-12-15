@@ -153,13 +153,13 @@ class _ChatPageState extends State<ChatPage> {
       if (!existing.exists) {
         var status = friendOk ? 'accepted' : 'pending';
         await convRef.set({
-         'participants': [widget.me.uid, widget.other.uid],
+         'participants': sortedPair(widget.me.uid, widget.other.uid),
          'requestStatus': status,
           if (status == 'pending') 'requestedBy': widget.me.uid,
         }, SetOptions(merge: true));
       } else {
         await convRef.set({
-         'participants': [widget.me.uid, widget.other.uid],
+         'participants': sortedPair(widget.me.uid, widget.other.uid),
           if (friendOk) 'requestStatus': 'accepted',
         }, SetOptions(merge: true));
       }
@@ -238,6 +238,7 @@ class _ChatPageState extends State<ChatPage> {
         return;
       }
     }
+    try {
     textC.clear();
     if (mounted) setState(() => _hasText = false);
     setPref('draft_${convIdFor(widget.me.uid, widget.other.uid)}', '');
@@ -259,7 +260,7 @@ class _ChatPageState extends State<ChatPage> {
     // Conversation document first: the rules check its participants
     // before allowing a message to be created.
     await convRef.set({
-     'participants': [widget.me.uid, widget.other.uid],
+     'participants': sortedPair(widget.me.uid, widget.other.uid),
     }, SetOptions(merge: true));
     final msgRef = await convRef.collection('messages').add({
      'senderId': widget.me.uid,
@@ -302,7 +303,7 @@ class _ChatPageState extends State<ChatPage> {
                     ? 'Sticker $text'
                     : text;
     await convRef.set({
-     'participants': [widget.me.uid, widget.other.uid],
+     'participants': sortedPair(widget.me.uid, widget.other.uid),
      'lastMessage': preview,
      'lastTime': FieldValue.serverTimestamp(),
      'unread': {
@@ -328,6 +329,17 @@ class _ChatPageState extends State<ChatPage> {
           senderName: widget.me.name,
           convId: convRef.id,
           messageId: msgRef.id);
+    }
+    } catch (e) {
+      // Never fail silently: restore the typed text and show the reason.
+      if (sticker == null && imageUrl == null && audioUrl == null) {
+        textC.text = text;
+        if (mounted) setState(() => _hasText = text.isNotEmpty);
+      }
+      if (mounted) {
+        showToast(context, 'Message not sent: ${friendlyError(e)}',
+            error: true);
+      }
     }
   }
 
@@ -399,7 +411,7 @@ class _ChatPageState extends State<ChatPage> {
         action: 'Save');
     if (t != null) {
       await convRef.set({
-       'participants': [widget.me.uid, widget.other.uid],
+       'participants': sortedPair(widget.me.uid, widget.other.uid),
        'nicknames': {widget.me.uid: t.trim()},
       }, SetOptions(merge: true));
       if (mounted) showToast(context, 'Nickname saved');
@@ -422,7 +434,6 @@ class _ChatPageState extends State<ChatPage> {
             final conv = csnap.data?.data() ?? <String, dynamic>{};
             final nickname =
                 ((conv['nicknames'] as Map?)?[me.uid] ?? '').toString();
-            final displayName = nickname.isNotEmpty ? nickname : other.name;
             final theyTyping =
                 ((conv['typing'] as Map?)?[other.uid]) == true;
             final themeColor =
@@ -465,26 +476,12 @@ class _ChatPageState extends State<ChatPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(children: [
+                              // Always the real display name first, with
+                              // a small icon-only badge chip beside it;
+                              // nickname/badge text never replaces it.
                               Flexible(
-                                child: nickname.isEmpty
-                                    ? NameWithBadge(user: other, fontSize: 16)
-                                    : Row(mainAxisSize: MainAxisSize.min, children: [
-                                        Flexible(
-                                          child: Text(displayName,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                  color: textMain,
-                                                  fontSize: 16,
-                                                  fontWeight: FontWeight.w700)),
-                                        ),
-                                        if (other.badge != 'none') ...[
-                                          const SizedBox(width: 6),
-                                          BadgePill(
-                                              badge: other.badge,
-                                              showName: other.showBadgeName),
-                                        ],
-                                      ]),
+                                child: NameWithBadge(
+                                    user: other, fontSize: 16, compact: true),
                               ),
                               if (streak > 0)...[
                                 const SizedBox(width: 6),
@@ -555,7 +552,7 @@ class _ChatPageState extends State<ChatPage> {
                             _setNickname(nickname);
                           } else if (v == 'pin') {
                             await convRef.set({
-                             'participants': [me.uid, other.uid],
+                             'participants': sortedPair(me.uid, other.uid),
                              'pinnedBy': pinned
                                   ? FieldValue.arrayRemove([me.uid])
                                   : FieldValue.arrayUnion([me.uid]),
@@ -566,7 +563,7 @@ class _ChatPageState extends State<ChatPage> {
                             }
                           } else if (v == 'mute') {
                             await convRef.set({
-                             'participants': [me.uid, other.uid],
+                             'participants': sortedPair(me.uid, other.uid),
                              'mutedBy': mutedChat
                                   ? FieldValue.arrayRemove([me.uid])
                                   : FieldValue.arrayUnion([me.uid]),
@@ -630,7 +627,7 @@ class _ChatPageState extends State<ChatPage> {
                             );
                             if (picked != null) {
                               await convRef.set({
-                               'participants': [me.uid, other.uid],
+                               'participants': sortedPair(me.uid, other.uid),
                                'themeColor': picked,
                               }, SetOptions(merge: true));
                             }
@@ -645,7 +642,7 @@ class _ChatPageState extends State<ChatPage> {
                                         me: me, toUser: other)));
                           } else if (v == 'vanish') {
                             await convRef.set({
-                             'participants': [me.uid, other.uid],
+                             'participants': sortedPair(me.uid, other.uid),
                              'vanishMode': !vanishOn,
                             }, SetOptions(merge: true));
                             if (context.mounted) {
@@ -668,7 +665,7 @@ class _ChatPageState extends State<ChatPage> {
                               unlockedChats.remove(convRef.id);
                             }
                             await convRef.set({
-                             'participants': [me.uid, other.uid],
+                             'participants': sortedPair(me.uid, other.uid),
                              'lockedBy': chatLocked
                                   ? FieldValue.arrayRemove([me.uid])
                                   : FieldValue.arrayUnion([me.uid]),
