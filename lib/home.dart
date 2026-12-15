@@ -538,8 +538,6 @@ class _ChatListPageState extends State<ChatListPage> {
                     if (otherUid.isEmpty) return const SizedBox.shrink();
                     final unread =
                         ((d['unread'] as Map?)?[me.uid] ?? 0) as num;
-                    final nickname =
-                        ((d['nicknames'] as Map?)?[me.uid] ?? '').toString();
                     final theyTyping =
                         ((d['typing'] as Map?)?[otherUid]) == true;
                     final streak = effectiveStreak(d);
@@ -565,16 +563,8 @@ class _ChatListPageState extends State<ChatListPage> {
                           leading: Avatar(user: other, size: 54),
                           title: Row(children: [
                             Flexible(
-                              child: nickname.isNotEmpty
-                                  ? Text(nickname,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          color: textMain,
-                                          fontSize: 16.5,
-                                          fontWeight: FontWeight.w700))
-                                  : NameWithBadge(
-                                      user: other, fontSize: 16.5),
+                              child: NameWithBadge(
+                                  user: other, fontSize: 16.5, compact: true),
                             ),
                             if (streak > 0 && prefBool('showStreak'))...[
                               const SizedBox(width: 6),
@@ -602,22 +592,34 @@ class _ChatListPageState extends State<ChatListPage> {
                                   color: Color(0xFFF5C542), size: 14),
                             ],
                           ]),
-                          subtitle: Text(
-                              isLocked &&
-                                      !unlockedChats.contains(docs[i].id)
-                                  ? 'Locked chat'
-                                  : !prefBool('messagePreview')
-                                      ? 'Tap to open chat'
-                                  : theyTyping
-                                      ? 'Typing...'
-                                      : (d['lastMessage'] ?? '').toString(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  color: theyTyping ? purple : textDim,
-                                  fontWeight: unread > 0 || theyTyping
-                                      ? FontWeight.w700
-                                      : FontWeight.w400)),
+                          subtitle:
+                              ValueListenableBuilder<Set<String>>(
+                            valueListenable: blockedEitherUids,
+                            builder: (context, blocked, _) {
+                              final showTyping = theyTyping &&
+                                  !blocked.contains(otherUid);
+                              return Text(
+                                  isLocked &&
+                                          !unlockedChats
+                                              .contains(docs[i].id)
+                                      ? 'Locked chat'
+                                      : !prefBool('messagePreview')
+                                          ? 'Tap to open chat'
+                                          : showTyping
+                                              ? 'Typing...'
+                                              : (d['lastMessage'] ?? '')
+                                                  .toString(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      color:
+                                          showTyping ? purple : textDim,
+                                      fontWeight:
+                                          unread > 0 || showTyping
+                                              ? FontWeight.w700
+                                              : FontWeight.w400));
+                            },
+                          ),
                           trailing: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.end,
