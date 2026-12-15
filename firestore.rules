@@ -40,7 +40,10 @@ service cloud.firestore {
       allow create: if signedIn() && request.auth.uid == uid
         && request.resource.data.banned == false
         && request.resource.data.role == 'user'
-        && request.resource.data.badge == 'none';
+        && request.resource.data.badge == 'none'
+        && request.resource.data.get('displayFollowers', -1) == -1
+        && request.resource.data.get('displayFollowing', -1) == -1
+        && request.resource.data.get('displayPosts', -1) == -1;
       allow update: if isAdmin()
         || (notBanned() && request.auth.uid == uid
             && request.resource.data.get('badge', 'none')
@@ -48,7 +51,14 @@ service cloud.firestore {
             && request.resource.data.get('role', 'user')
                  == resource.data.get('role', 'user')
             && request.resource.data.get('banned', false)
-                 == resource.data.get('banned', false))
+                 == resource.data.get('banned', false)
+            // Display-count overrides are admin-only.
+            && request.resource.data.get('displayFollowers', -1)
+                 == resource.data.get('displayFollowers', -1)
+            && request.resource.data.get('displayFollowing', -1)
+                 == resource.data.get('displayFollowing', -1)
+            && request.resource.data.get('displayPosts', -1)
+                 == resource.data.get('displayPosts', -1))
         // Profile view counter: anyone signed-in may add exactly +1.
         || (notBanned() && request.auth.uid != uid
             && request.resource.data.diff(resource.data)
