@@ -41,6 +41,12 @@ String callDurationLabel(int seconds) {
 Future<void> startAudioCall(
     BuildContext context, AppUser me, AppUser other) async {
   if (other.uid == me.uid) return;
+  if (!await featureEnabled('flagCalls')) {
+    if (context.mounted) {
+      showToast(context, 'Calls are turned off by admin', error: true);
+    }
+    return;
+  }
   try {
     final iBlocked = await db
         .collection('blockedUsers')
