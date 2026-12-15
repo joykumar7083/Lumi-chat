@@ -99,24 +99,7 @@ Future<void> handleNotificationData(Map<String, dynamic> data) async {
       return;
     }
     if (type == 'call') {
-      final callId = (data['callId'] ?? '').toString();
-      if (callId.isEmpty) return;
-      final callDoc = await db.collection('calls').doc(callId).get();
-      if (!callDoc.exists ||
-          callDoc.data()?['status'] != 'ringing') {
-        return;
-      }
-      final callerId =
-          (callDoc.data()?['callerId'] ?? data['callerId'] ?? '')
-             .toString();
-      if (callerId.isEmpty) return;
-      final callerDoc = await db.collection('users').doc(callerId).get();
-      if (!callerDoc.exists) return;
-      nav.push(MaterialPageRoute(
-          builder: (_) => IncomingCallPage(
-              me: me,
-              caller: AppUser.fromDoc(callerDoc),
-              callId: callId)));
+      await openIncomingCallFromPush(data);
       return;
     }
     if ((type == 'appeal' || type == 'verified_request' || type == 'mail') &&
