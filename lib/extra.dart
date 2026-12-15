@@ -459,22 +459,22 @@ class FollowRequestsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: db
-         .collection('followRequests')
-         .where('toUid', isEqualTo: me.uid)
-         .limit(50)
-         .snapshots(),
+      stream: followRequestsStream(me.uid),
       builder: (context, snap) {
         final docs = snap.data?.docs ?? [];
         if (docs.isEmpty) return const SizedBox.shrink();
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 20, 22, 8),
-            child: Text('Follow requests (${docs.length})',
-                style: const TextStyle(
-                    color: textMain,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800)),
+            child: Row(children: [
+              Text('Follow requests (${docs.length})',
+                  style: const TextStyle(
+                      color: textMain,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800)),
+              const SizedBox(width: 8),
+              CountDot(count: docs.length),
+            ]),
           ),
           for (final d in docs)
             StreamBuilder<AppUser?>(
@@ -737,12 +737,11 @@ class ChannelsSection extends StatelessWidget {
   const ChannelsSection({super.key, required this.me});
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: db
-          .collection('channels')
-          .orderBy('lastTime', descending: true)
-          .limit(50)
-          .snapshots(),
+    return ValueListenableBuilder<Map<String, dynamic>>(
+        valueListenable: appPrefs,
+        builder: (context, _, __) =>
+            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: channelsStream(),
       builder: (context, snap) {
         final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
             ((b.data()['lastTime'] as Timestamp?)?.millisecondsSinceEpoch ?? 0)
@@ -754,12 +753,20 @@ class ChannelsSection extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.fromLTRB(22, 14, 16, 6),
             child: Row(children: [
-              const Expanded(
-                child: Text('Channels ',
-                    style: TextStyle(
-                        color: textMain,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800)),
+              Expanded(
+                child: Row(children: [
+                  const Text('Channels ',
+                      style: TextStyle(
+                          color: textMain,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w800)),
+                  const SizedBox(width: 8),
+                  CountDot(
+                      count: docs
+                          .where((d) =>
+                              channelHasUnread(d.id, d.data(), me.uid))
+                          .length),
+                ]),
               ),
               if (me.isAdmin)
                 TextButton.icon(
@@ -787,15 +794,29 @@ class ChannelsSection extends StatelessWidget {
                   (d.data()['lastMessage'] ?? 'Broadcast channel').toString(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: textDim)),
-              trailing: Text(
-                 '${List<String>.from(d.data()['followers'] ?? const []).length} followers',
-                  style: const TextStyle(color: textDim, fontSize: 11.5)),
-              onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                      builder: (_) =>
-                          ChannelPage(me: me, channelId: d.id))),
+                  style: TextStyle(
+                      color: textDim,
+                      fontWeight:
+                          channelHasUnread(d.id, d.data(), me.uid)
+                              ? FontWeight.w800
+                              : FontWeight.w400)),
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(
+                    '${List<String>.from(d.data()['followers'] ?? const []).length} followers',
+                    style: const TextStyle(color: textDim, fontSize: 11.5)),
+                if (channelHasUnread(d.id, d.data(), me.uid)) ...[
+                  const SizedBox(width: 8),
+                  const CountDot(count: 1),
+                ],
+              ]),
+              onTap: () {
+                markChannelSeen(d.id);
+                Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) =>
+                            ChannelPage(me: me, channelId: d.id)));
+              },
               onLongPress: (me.isAdmin || d.data()['ownerUid'] == me.uid)
                   ? () async {
                       final ok = await lumiConfirm(
@@ -816,7 +837,7 @@ class ChannelsSection extends StatelessWidget {
             ),
         ]);
       },
-    );
+            ));
   }
 
   Future<void> _createChannel(BuildContext context) async {
@@ -855,6 +876,11 @@ class ChannelPage extends StatefulWidget {
 
 class _ChannelPageState extends State<ChannelPage> {
   final textC = TextEditingController();
+  @override
+  void initState() {
+    super.initState();
+    markChannelSeen(widget.channelId);
+  }
   DocumentReference<Map<String, dynamic>> get ref =>
       db.collection('channels').doc(widget.channelId);
 
@@ -1823,11 +1849,7 @@ class MessageRequestsEntry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: db
-         .collection('conversations')
-         .where('participants', arrayContains: me.uid)
-         .limit(50)
-         .snapshots(),
+      stream: conversationsStream(me.uid),
       builder: (context, snap) {
         final pending = (snap.data?.docs ?? []).where((d) {
           final data = d.data();
@@ -1853,8 +1875,7 @@ class MessageRequestsEntry extends StatelessWidget {
                   color: textMain, fontWeight: FontWeight.w800)),
           subtitle: const Text('People who are not your friends yet',
               style: TextStyle(color: textDim)),
-          trailing: const Icon(CupertinoIcons.chevron_right,
-              color: textDim, size: 18),
+          trailing: CountDot(count: pending),
           onTap: () => Navigator.push(
               context,
               MaterialPageRoute(
@@ -1882,11 +1903,7 @@ class MessageRequestsPage extends StatelessWidget {
             style: TextStyle(color: textMain, fontWeight: FontWeight.w700)),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: db
-           .collection('conversations')
-           .where('participants', arrayContains: me.uid)
-           .limit(50)
-           .snapshots(),
+        stream: conversationsStream(me.uid),
         builder: (context, snap) {
           final docs = (snap.data?.docs ?? []).where((d) {
             final data = d.data();
