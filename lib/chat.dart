@@ -298,6 +298,7 @@ class _ChatPageState extends State<ChatPage> {
              .toString(),
         },
      'seenBy': [widget.me.uid],
+     'deliveredTo': [widget.me.uid],
       if (prefDouble('disappearHours') > 0)
        'expireAt': Timestamp.fromDate(DateTime.now()
            .add(Duration(hours: prefDouble('disappearHours').round()))),
@@ -315,6 +316,10 @@ class _ChatPageState extends State<ChatPage> {
     await convRef.set({
      'participants': sortedPair(widget.me.uid, widget.other.uid),
      'lastMessage': preview,
+     'lastSenderId': widget.me.uid,
+     'lastMessageId': msgRef.id,
+     'lastDeliveredTo': [widget.me.uid],
+     'lastSeenBy': [widget.me.uid],
      'lastTime': FieldValue.serverTimestamp(),
      'unread': {
         widget.other.uid: FieldValue.increment(1),
@@ -1041,20 +1046,44 @@ class _ChatPageState extends State<ChatPage> {
                             d.data()['deletedFor'] ?? const []);
                         return !del.contains(me.uid);
                       }).toList();
-                      // Mark incoming messages as seen.
+                      // Mark incoming delivered+seen in ONE batch
+                      // (only messages not yet acked; guarded by id).
+                      final ackBatch = db.batch();
+                      var ackCount = 0;
                       for (final d in docs) {
                         final data = d.data();
+                        if (data['senderId'] != other.uid ||
+                            _seenMarked.contains(d.id)) {
+                          continue;
+                        }
                         final seenBy =
                             List<String>.from(data['seenBy'] ?? const []);
-                        if (prefBool('readReceipts') &&
-                            data['senderId'] == other.uid &&
-                            !seenBy.contains(me.uid) &&
-                            !_seenMarked.contains(d.id)) {
-                          _seenMarked.add(d.id);
-                          d.reference.update({
-                           'seenBy': FieldValue.arrayUnion([me.uid])
-                          }).catchError((_) {});
-                        }
+                        final deliveredTo = List<String>.from(
+                            data['deliveredTo'] ?? const []);
+                        final needSeen = prefBool('readReceipts') &&
+                            !seenBy.contains(me.uid);
+                        final needDelivered =
+                            !deliveredTo.contains(me.uid);
+                        if (!needSeen && !needDelivered) continue;
+                        _seenMarked.add(d.id);
+                        ackBatch.update(d.reference, {
+                          if (needSeen)
+                            'seenBy': FieldValue.arrayUnion([me.uid]),
+                          if (needDelivered) ...{
+                            'deliveredTo':
+                                FieldValue.arrayUnion([me.uid]),
+                            'deliveredAt': FieldValue.serverTimestamp(),
+                          },
+                        });
+                        ackCount++;
+                      }
+                      if (ackCount > 0) {
+                        ackBatch.update(convRef, {
+                          'lastSeenBy': FieldValue.arrayUnion([me.uid]),
+                          'lastDeliveredTo':
+                              FieldValue.arrayUnion([me.uid]),
+                        });
+                        ackBatch.commit().catchError((_) {});
                       }
                       if (docs.isEmpty) {
                         return const EmptyState(
@@ -1079,6 +1108,10 @@ class _ChatPageState extends State<ChatPage> {
                             data: d,
                             docRef: docs[i].reference,
                             seen: seen,
+                            delivered: seen ||
+                                List<String>.from(
+                                        d['deliveredTo'] ?? const [])
+                                    .contains(other.uid),
                             showSeen: true,
                             isLastOwn: i == lastOwn,
                             otherUser: other,
