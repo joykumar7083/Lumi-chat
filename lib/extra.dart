@@ -40,7 +40,7 @@ Widget captionRich(BuildContext context, AppUser me, String username,
           height: 1.35,
           fontWeight: FontWeight.w600),
       recognizer: TapGestureRecognizer()
-        ..onTap = () async {
+       ..onTap = () async {
           if (token.startsWith('#')) {
             Navigator.push(
                 context,
@@ -49,10 +49,10 @@ Widget captionRich(BuildContext context, AppUser me, String username,
                         HashtagPage(me: me, tag: token.substring(1).toLowerCase())));
           } else {
             final snap = await db
-                .collection('users')
-                .where('username', isEqualTo: token.substring(1).toLowerCase())
-                .limit(1)
-                .get();
+               .collection('users')
+               .where('username', isEqualTo: token.substring(1).toLowerCase())
+               .limit(1)
+               .get();
             if (snap.docs.isNotEmpty && context.mounted) {
               final u = AppUser.fromDoc(snap.docs.first);
               if (u.uid != me.uid) {
@@ -100,7 +100,7 @@ class HashtagPage extends StatelessWidget {
 
 // --- Photo filter presets (stored by name, rendered with ColorFiltered) ---
 const List<String> filterNames = [
-  'Normal', 'Vivid', 'Warm', 'Cool', 'Mono', 'Fade', 'Golden', 'Noir'
+ 'Normal', 'Vivid', 'Warm', 'Cool', 'Mono', 'Fade', 'Golden', 'Noir'
 ];
 
 List<double>? filterMatrix(String name) {
@@ -166,8 +166,8 @@ Future<void> reportContent(BuildContext context, AppUser me,
     String targetPath = '',
     String preview = ''}) async {
   const reasons = [
-    'Spam', 'Harassment or bullying', 'Hate speech', 'Nudity or sexual content',
-    'Violence', 'Scam or fraud', 'Other'
+   'Spam', 'Harassment or bullying', 'Hate speech', 'Nudity or sexual content',
+   'Violence', 'Scam or fraud', 'Other'
   ];
   final reason = await showModalBottomSheet<String>(
     context: context,
@@ -195,17 +195,22 @@ Future<void> reportContent(BuildContext context, AppUser me,
   if (reason == null) return;
   try {
     await db.collection('reports').add({
-      'reporterUid': me.uid,
-      'reporterName': me.name,
-      'type': type,
-      'targetId': targetId,
-      'targetUid': targetUid,
-      'targetPath': targetPath,
-      'preview': preview.length > 200 ? preview.substring(0, 200) : preview,
-      'reason': reason,
-      'status': 'pending',
-      'createdAt': FieldValue.serverTimestamp(),
+     'reporterUid': me.uid,
+     'reporterName': me.name,
+     'type': type,
+     'targetId': targetId,
+     'targetUid': targetUid,
+     'targetPath': targetPath,
+     'preview': preview.length > 200 ? preview.substring(0, 200) : preview,
+     'reason': reason,
+     'reason': reason,
+     'reason': reason,
+     'status': 'pending',
+     'createdAt': FieldValue.serverTimestamp(),
     });
+    await notifyAdmins(me, 'verified_request',
+        'Verified badge application from ${me.name} (@${me.username}). Reason: ${reason.isEmpty ? 'Not given' : reason}',
+        targetId: me.uid);
     if (context.mounted) {
       showToast(context, 'Thanks — our team will review this report.');
     }
@@ -223,12 +228,12 @@ class AdminReportsSection extends StatelessWidget {
       stream: db.collection('reports').snapshots(),
       builder: (context, snap) {
         final docs = (snap.data?.docs ?? [])
-            .where((d) => d.data()['status'] == 'pending')
-            .toList()
-          ..sort((a, b) =>
+           .where((d) => d.data()['status'] == 'pending')
+           .toList()
+         ..sort((a, b) =>
               ((b.data()['createdAt'] as Timestamp?)?.millisecondsSinceEpoch ??
                       0)
-                  .compareTo(
+                 .compareTo(
                       (a.data()['createdAt'] as Timestamp?)
                               ?.millisecondsSinceEpoch ??
                           0));
@@ -250,14 +255,14 @@ class AdminReportsSection extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                        '${d.data()['type']} • ${d.data()['reason']}',
+                       '${d.data()['type']} • ${d.data()['reason']}',
                         style: const TextStyle(
                             color: textMain, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 4),
                     Text(
-                        'Reported by ${d.data()['reporterName']} • ${relativeTime(d.data()['createdAt'] as Timestamp?)}',
+                       'Reported by ${d.data()['reporterName']} • ${relativeTime(d.data()['createdAt'] as Timestamp?)}',
                         style: const TextStyle(color: textDim, fontSize: 12)),
-                    if ((d.data()['preview'] ?? '').toString().isNotEmpty) ...[
+                    if ((d.data()['preview'] ?? '').toString().isNotEmpty)...[
                       const SizedBox(height: 6),
                       Text(d.data()['preview'].toString(),
                           maxLines: 3,
@@ -286,13 +291,13 @@ class AdminReportsSection extends StatelessWidget {
                         final uid = (d.data()['targetUid'] ?? '').toString();
                         if (uid.isEmpty) return;
                         final ok = await confirmDialog(context, 'Ban user?',
-                            'They will lose access to Lumi Chat.',
+                           'They will lose access to Lumi Chat.',
                             action: 'Ban', destructive: true);
                         if (!ok) return;
                         await db.collection('users').doc(uid).update({
-                          'banned': true,
-                          'banReason': 'Reported: ${d.data()['reason']}',
-                          'bannedAt': FieldValue.serverTimestamp(),
+                         'banned': true,
+                         'banReason': 'Reported: ${d.data()['reason']}',
+                         'bannedAt': FieldValue.serverTimestamp(),
                         });
                         await d.reference.update({'status': 'resolved'});
                         if (context.mounted) showToast(context, 'User banned');
@@ -325,20 +330,29 @@ Widget _smallBtn(String label, Color color, VoidCallback fn) =>
 // --- Verified badge requests ---
 Future<void> requestVerified(BuildContext context, AppUser me) async {
   if (me.badge == 'verified' || me.badge == 'developer') {
-    showToast(context, 'You already have a badge 🏆');
+    showToast(context, 'You already have a badge ');
     return;
   }
+  final reason = await lumiTextDialog(context,
+      title: 'Get verified',
+      hint: 'Why should you get the verified badge?',
+      action: 'Apply',
+      maxLines: 3);
+  if (reason == null || !context.mounted) return;
   try {
     await db.collection('verifiedRequests').doc(me.uid).set({
-      'uid': me.uid,
-      'name': me.name,
-      'username': me.username,
-      'photoUrl': me.photoUrl,
-      'status': 'pending',
-      'createdAt': FieldValue.serverTimestamp(),
+     'uid': me.uid,
+     'name': me.name,
+     'username': me.username,
+     'photoUrl': me.photoUrl,
+     'status': 'pending',
+     'createdAt': FieldValue.serverTimestamp(),
     });
+    await notifyAdmins(me, 'verified_request',
+        'Verified badge application from ${me.name} (@${me.username}). Reason: ${reason.isEmpty ? 'Not given' : reason}',
+        targetId: me.uid);
     if (context.mounted) {
-      showToast(context, 'Verified request sent ✔️ Admin will review it.');
+      showToast(context, 'Verified request sent  Admin will review it.');
     }
   } catch (e) {
     if (context.mounted) showToast(context, friendlyError(e), error: true);
@@ -390,11 +404,11 @@ class AdminVerifiedSection extends StatelessWidget {
                             style: const TextStyle(color: textDim)),
                       ]),
                 ),
-                _smallBtn('Approve ✔️', const Color(0xFF38BDF8), () async {
+                _smallBtn('Approve ', const Color(0xFF38BDF8), () async {
                   await db
-                      .collection('users')
-                      .doc(d.id)
-                      .update({'badge': 'verified'});
+                     .collection('users')
+                     .doc(d.id)
+                     .update({'badge': 'verified'});
                   await d.reference.delete();
                   final uDoc = await db.collection('users').doc(d.id).get();
                   if (uDoc.exists) {
@@ -402,9 +416,9 @@ class AdminVerifiedSection extends StatelessWidget {
                         from: me,
                         toUid: d.id,
                         type: 'verified',
-                        text: 'You are now verified ✔️');
+                        text: 'You are now verified ');
                   }
-                  if (context.mounted) showToast(context, 'Verified ✔️');
+                  if (context.mounted) showToast(context, 'Verified ');
                 }),
                 const SizedBox(width: 8),
                 _smallBtn('Reject', const Color(0xFFFF6B6B),
@@ -422,9 +436,9 @@ class AdminVerifiedSection extends StatelessWidget {
 Future<void> acceptFollowRequest(AppUser me, AppUser from) async {
   final batch = db.batch();
   batch.set(db.collection('follows').doc('${from.uid}_${me.uid}'), {
-    'followerUid': from.uid,
-    'followingUid': me.uid,
-    'createdAt': FieldValue.serverTimestamp(),
+   'followerUid': from.uid,
+   'followingUid': me.uid,
+   'createdAt': FieldValue.serverTimestamp(),
   });
   batch.delete(db.collection('followRequests').doc('${from.uid}_${me.uid}'));
   await batch.commit();
@@ -442,9 +456,9 @@ class FollowRequestsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: db
-          .collection('followRequests')
-          .where('toUid', isEqualTo: me.uid)
-          .snapshots(),
+         .collection('followRequests')
+         .where('toUid', isEqualTo: me.uid)
+         .snapshots(),
       builder: (context, snap) {
         final docs = snap.data?.docs ?? [];
         if (docs.isEmpty) return const SizedBox.shrink();
@@ -589,8 +603,8 @@ class SwitchAccountPage extends StatelessWidget {
           final emails = snap.data ?? [];
           return ListView(padding: const EdgeInsets.all(20), children: [
             const Text(
-                'Saved accounts on this phone. Switching signs you out — '
-                'you will need that account\'s password to sign back in.',
+               'Saved accounts on this phone. Switching signs you out — '
+               'you will need that account\'s password to sign back in.',
                 style: TextStyle(color: textDim, height: 1.5)),
             const SizedBox(height: 18),
             for (final e in emails)
@@ -610,8 +624,8 @@ class SwitchAccountPage extends StatelessWidget {
                     pendingLoginEmail = e;
                     try {
                       await db.collection('users').doc(me.uid).update({
-                        'online': false,
-                        'lastSeen': FieldValue.serverTimestamp(),
+                       'online': false,
+                       'lastSeen': FieldValue.serverTimestamp(),
                       });
                     } catch (_) {}
                     await auth.signOut();
@@ -649,7 +663,7 @@ class ChannelsSection extends StatelessWidget {
       builder: (context, snap) {
         final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
             ((b.data()['lastTime'] as Timestamp?)?.millisecondsSinceEpoch ?? 0)
-                .compareTo((a.data()['lastTime'] as Timestamp?)
+               .compareTo((a.data()['lastTime'] as Timestamp?)
                         ?.millisecondsSinceEpoch ??
                     0));
         if (docs.isEmpty && !me.isAdmin) return const SizedBox.shrink();
@@ -658,7 +672,7 @@ class ChannelsSection extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(22, 14, 16, 6),
             child: Row(children: [
               const Expanded(
-                child: Text('Channels 📣',
+                child: Text('Channels ',
                     style: TextStyle(
                         color: textMain,
                         fontSize: 17,
@@ -692,7 +706,7 @@ class ChannelsSection extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: textDim)),
               trailing: Text(
-                  '${List<String>.from(d.data()['followers'] ?? const []).length} followers',
+                 '${List<String>.from(d.data()['followers'] ?? const []).length} followers',
                   style: const TextStyle(color: textDim, fontSize: 11.5)),
               onTap: () => Navigator.push(
                   context,
@@ -703,8 +717,8 @@ class ChannelsSection extends StatelessWidget {
                   ? () async {
                       final ok = await lumiConfirm(
                           context,
-                          'Delete channel?',
-                          '"${d.data()['name']}" and all its updates will be permanently deleted.',
+                         'Delete channel?',
+                         '"${d.data()['name']}" and all its updates will be permanently deleted.',
                           action: 'Delete channel',
                           destructive: true);
                       if (!ok) return;
@@ -734,17 +748,17 @@ class ChannelsSection extends StatelessWidget {
         action: 'Create channel');
     if (desc == null) return;
     await db.collection('channels').add({
-      'name': name.trim(),
-      'description': desc.trim(),
-      'photoUrl': '',
-      'ownerUid': me.uid,
-      'ownerName': me.name,
-      'followers': [me.uid],
-      'lastMessage': '',
-      'lastTime': FieldValue.serverTimestamp(),
-      'createdAt': FieldValue.serverTimestamp(),
+     'name': name.trim(),
+     'description': desc.trim(),
+     'photoUrl': '',
+     'ownerUid': me.uid,
+     'ownerName': me.name,
+     'followers': [me.uid],
+     'lastMessage': '',
+     'lastTime': FieldValue.serverTimestamp(),
+     'createdAt': FieldValue.serverTimestamp(),
     });
-    if (context.mounted) showToast(context, 'Channel created 📣');
+    if (context.mounted) showToast(context, 'Channel created ');
   }
 }
 
@@ -809,8 +823,8 @@ class _ChannelPageState extends State<ChannelPage> {
                   onPressed: () async {
                     final ok = await lumiConfirm(
                         context,
-                        'Delete channel?',
-                        'This channel and all its updates will be permanently deleted.',
+                       'Delete channel?',
+                       'This channel and all its updates will be permanently deleted.',
                         action: 'Delete channel',
                         destructive: true);
                     if (!ok) return;
@@ -826,7 +840,7 @@ class _ChannelPageState extends State<ChannelPage> {
               if (!isOwner)
                 TextButton(
                   onPressed: () => ref.update({
-                    'followers': following
+                   'followers': following
                         ? FieldValue.arrayRemove([me.uid])
                         : FieldValue.arrayUnion([me.uid])
                   }),
@@ -850,10 +864,10 @@ class _ChannelPageState extends State<ChannelPage> {
             Expanded(
               child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: ref
-                    .collection('messages')
-                    .orderBy('createdAt', descending: true)
-                    .limit(200)
-                    .snapshots(),
+                   .collection('messages')
+                   .orderBy('createdAt', descending: true)
+                   .limit(200)
+                   .snapshots(),
                 builder: (context, ms) {
                   final docs = ms.data?.docs ?? [];
                   if (docs.isEmpty) {
@@ -904,7 +918,7 @@ class _ChannelPageState extends State<ChannelPage> {
                                       onTap: () async {
                                         if (reactions[me.uid] == e) {
                                           await docs[i].reference.update({
-                                            'reactions.${me.uid}':
+                                           'reactions.${me.uid}':
                                                 FieldValue.delete()
                                           });
                                         } else {
@@ -976,15 +990,15 @@ class _ChannelPageState extends State<ChannelPage> {
                         if (text.isEmpty) return;
                         textC.clear();
                         await ref.collection('messages').add({
-                          'senderId': me.uid,
-                          'senderName': me.name,
-                          'text': text,
-                          'reactions': <String, String>{},
-                          'createdAt': FieldValue.serverTimestamp(),
+                         'senderId': me.uid,
+                         'senderName': me.name,
+                         'text': text,
+                         'reactions': <String, String>{},
+                         'createdAt': FieldValue.serverTimestamp(),
                         });
                         await ref.update({
-                          'lastMessage': text,
-                          'lastTime': FieldValue.serverTimestamp(),
+                         'lastMessage': text,
+                         'lastTime': FieldValue.serverTimestamp(),
                         });
                       },
                       child: Container(
@@ -1006,7 +1020,7 @@ class _ChannelPageState extends State<ChannelPage> {
                 top: false,
                 child: Padding(
                   padding: EdgeInsets.all(16),
-                  child: Text('Only the channel admin can post here 📣',
+                  child: Text('Only the channel admin can post here ',
                       style: TextStyle(color: textDim)),
                 ),
               ),
@@ -1024,7 +1038,7 @@ Future<String?> showStickerPicker(BuildContext context) {
     '😂', '❤️', '🔥', '😍', '😭', '🥺', '😎', '🤣', '😘', '🥰',
     '😴', '🤔', '👍', '👏', '🙏', '💯', '🎉', '⭐', '🌙', '☀️',
     '🐱', '🐶', '🦋', '🌸', '🍓', '🍕', '⚽', '🎮', '🎵', '💜',
-    'LOL', 'OMG', 'WOW', 'YES!', 'NO!', 'HI!', 'BYE', 'OK!', 'LOVE', 'COOL',
+   'LOL', 'OMG', 'WOW', 'YES!', 'NO!', 'HI!', 'BYE', 'OK!', 'LOVE', 'COOL',
   ];
   return showModalBottomSheet<String>(
     context: context,
@@ -1110,10 +1124,10 @@ class StoryStickersOverlay extends StatelessWidget {
               box(GestureDetector(
                 onTap: () async {
                   final s = await db
-                      .collection('users')
-                      .where('username', isEqualTo: mention.toLowerCase())
-                      .limit(1)
-                      .get();
+                     .collection('users')
+                     .where('username', isEqualTo: mention.toLowerCase())
+                     .limit(1)
+                     .get();
                   if (s.docs.isNotEmpty && context.mounted) {
                     final u = AppUser.fromDoc(s.docs.first);
                     if (u.uid != me.uid) {
@@ -1245,7 +1259,7 @@ class StoryStickersOverlay extends StatelessWidget {
                             toUid: d['uid'].toString(),
                             type: 'story_question',
                             text:
-                                '${me.name} answered your story question');
+                               '${me.name} answered your story question');
                       }
                     },
                     child: Container(
@@ -1281,12 +1295,12 @@ class ScheduledPostsSection extends StatelessWidget {
           final at = d.data()['scheduledAt'] as Timestamp?;
           return at != null && at.toDate().isAfter(now);
         }).toList()
-          ..sort((a, b) => (a.data()['scheduledAt'] as Timestamp)
-              .compareTo(b.data()['scheduledAt'] as Timestamp));
+         ..sort((a, b) => (a.data()['scheduledAt'] as Timestamp)
+             .compareTo(b.data()['scheduledAt'] as Timestamp));
         if (docs.isEmpty) return const SizedBox.shrink();
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const SizedBox(height: 22),
-          const Text('Scheduled posts 🕐',
+          const Text('Scheduled posts ',
               style: TextStyle(
                   color: textMain, fontSize: 18, fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),
@@ -1321,21 +1335,21 @@ class ScheduledPostsSection extends StatelessWidget {
                       children: [
                         Text(
                             (d.data()['caption'] ?? 'Scheduled post')
-                                .toString(),
+                               .toString(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                                 color: textMain,
                                 fontWeight: FontWeight.w700)),
                         Text(
-                            'Publishes ${timeLabel(d.data()['scheduledAt'] as Timestamp?)}',
+                           'Publishes ${timeLabel(d.data()['scheduledAt'] as Timestamp?)}',
                             style: const TextStyle(
                                 color: textDim, fontSize: 12)),
                       ]),
                 ),
                 _smallBtn('Cancel', const Color(0xFFFF6B6B), () async {
                   final ok = await confirmDialog(context,
-                      'Cancel scheduled post?', 'It will be deleted.',
+                     'Cancel scheduled post?', 'It will be deleted.',
                       action: 'Delete', destructive: true);
                   if (ok) await d.reference.delete();
                 }),
@@ -1358,11 +1372,11 @@ Future<void> handleCollabInvite(
         MaterialPageRoute(builder: (_) => PostDetailPage(me: me, doc: _LivePostDoc(doc))));
     return;
   }
-  final ok = await confirmDialog(context, 'Collab invitation 🤝',
-      '${d['name']} invited you as co-author of their post. Accept?',
+  final ok = await confirmDialog(context, 'Collab invitation ',
+     '${d['name']} invited you as co-author of their post. Accept?',
       action: 'Accept');
   await doc.reference
-      .update({'collabStatus': ok ? 'accepted' : 'declined'});
+     .update({'collabStatus': ok ? 'accepted' : 'declined'});
   if (ok) {
     await createNotification(
         from: me,
@@ -1373,7 +1387,7 @@ Future<void> handleCollabInvite(
         postId: postId);
   }
   if (context.mounted) {
-    showToast(context, ok ? 'Collab accepted 🤝' : 'Collab declined');
+    showToast(context, ok ? 'Collab accepted ' : 'Collab declined');
   }
 }
 
@@ -1499,7 +1513,7 @@ class _UploadPreviewPageState extends State<UploadPreviewPage> {
           style: const TextStyle(color: textMain),
           decoration: inputDeco(widget.captionHint, CupertinoIcons.text_quote),
         ),
-        if (widget.summary.isNotEmpty) ...[
+        if (widget.summary.isNotEmpty)...[
           const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(16),
@@ -1525,7 +1539,7 @@ class _UploadPreviewPageState extends State<UploadPreviewPage> {
         ],
         const SizedBox(height: 22),
         GradientButton(
-            label: 'Confirm upload 🚀',
+            label: 'Confirm upload ',
             onTap: () => Navigator.pop(context, captionC.text.trim())),
         const SizedBox(height: 10),
         GestureDetector(
@@ -1662,7 +1676,7 @@ Future<bool> promptSetPin(BuildContext context, AppUser me) async {
   final c1 = TextEditingController();
   final c2 = TextEditingController();
   final ok = await lumiDialog<bool>(context,
-      title: 'Set chat PIN 🔒',
+      title: 'Set chat PIN ',
       subtitle: '4-6 digit PIN. Locked chats will ask for it.',
       child: Column(children: [
         TextField(
@@ -1694,7 +1708,7 @@ Future<bool> promptSetPin(BuildContext context, AppUser me) async {
     return false;
   }
   await setChatPin(me.uid, pin);
-  if (context.mounted) showToast(context, 'Chat PIN saved 🔒');
+  if (context.mounted) showToast(context, 'Chat PIN saved ');
   return true;
 }
 
@@ -1704,7 +1718,7 @@ Future<bool> ensureChatUnlocked(
     BuildContext context, AppUser me, String convId, bool locked) async {
   if (!locked || unlockedChats.contains(convId)) return true;
   final pin = await lumiTextDialog(context,
-      title: 'Locked chat 🔒',
+      title: 'Locked chat ',
       hint: 'Enter your chat PIN',
       action: 'Unlock');
   final ok = pin != null;
@@ -1727,9 +1741,9 @@ class MessageRequestsEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: db
-          .collection('conversations')
-          .where('participants', arrayContains: me.uid)
-          .snapshots(),
+         .collection('conversations')
+         .where('participants', arrayContains: me.uid)
+         .snapshots(),
       builder: (context, snap) {
         final pending = (snap.data?.docs ?? []).where((d) {
           final data = d.data();
@@ -1785,9 +1799,9 @@ class MessageRequestsPage extends StatelessWidget {
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: db
-            .collection('conversations')
-            .where('participants', arrayContains: me.uid)
-            .snapshots(),
+           .collection('conversations')
+           .where('participants', arrayContains: me.uid)
+           .snapshots(),
         builder: (context, snap) {
           final docs = (snap.data?.docs ?? []).where((d) {
             final data = d.data();
@@ -1807,7 +1821,7 @@ class MessageRequestsPage extends StatelessWidget {
               final d = docs[i];
               final otherUid = List<String>.from(
                       d.data()['participants'] ?? const [])
-                  .firstWhere((x) => x != me.uid, orElse: () => '');
+                 .firstWhere((x) => x != me.uid, orElse: () => '');
               return StreamBuilder<AppUser?>(
                 stream: userStream(otherUid),
                 builder: (context, us) {
@@ -1832,7 +1846,7 @@ class MessageRequestsPage extends StatelessWidget {
                                 const SizedBox(height: 3),
                                 Text(
                                     (d.data()['lastMessage'] ?? '')
-                                        .toString(),
+                                       .toString(),
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -1847,7 +1861,7 @@ class MessageRequestsPage extends StatelessWidget {
                             label: 'Accept',
                             onTap: () async {
                               await d.reference
-                                  .update({'requestStatus': 'accepted'});
+                                 .update({'requestStatus': 'accepted'});
                               if (context.mounted) {
                                 Navigator.push(
                                     context,
@@ -1862,7 +1876,7 @@ class MessageRequestsPage extends StatelessWidget {
                         Expanded(
                           child: GestureDetector(
                             onTap: () => d.reference
-                                .update({'requestStatus': 'declined'}),
+                               .update({'requestStatus': 'declined'}),
                             child: Container(
                               height: 54,
                               alignment: Alignment.center,
@@ -1881,14 +1895,14 @@ class MessageRequestsPage extends StatelessWidget {
                           onTap: () async {
                             final ok = await confirmDialog(
                                 context,
-                                'Block ${u.name}?',
-                                'They will not be able to message you.',
+                               'Block ${u.name}?',
+                               'They will not be able to message you.',
                                 action: 'Block',
                                 destructive: true);
                             if (ok) {
                               await blockUser(me.uid, u.uid);
                               await d.reference
-                                  .update({'requestStatus': 'declined'});
+                                 .update({'requestStatus': 'declined'});
                             }
                           },
                           child: Container(
