@@ -73,16 +73,16 @@ Future<void> showChatNotification(Map<String, dynamic> data) async {
   if (avatarUrl.startsWith('http')) {
     try {
       final r = await http
-          .get(Uri.parse(avatarUrl))
-          .timeout(const Duration(seconds: 5));
+         .get(Uri.parse(avatarUrl))
+         .timeout(const Duration(seconds: 5));
       if (r.statusCode == 200 && r.bodyBytes.isNotEmpty) {
         largeIcon = ByteArrayAndroidBitmap(r.bodyBytes);
       }
     } catch (_) {}
   }
   final id = ((data['convId'] ?? data['groupId'] ?? title).toString())
-      .hashCode
-      .abs() %
+     .hashCode
+     .abs() %
       100000;
   await localNotifs.show(
     id,
@@ -90,8 +90,8 @@ Future<void> showChatNotification(Map<String, dynamic> data) async {
     body,
     NotificationDetails(
       android: AndroidNotificationDetails(
-        'lumi_chat_messages',
-        'Messages',
+       'lumi_chat_messages',
+       'Messages',
         channelDescription: 'Chat message notifications',
         importance: Importance.high,
         priority: Priority.high,
@@ -127,22 +127,22 @@ Future<void> handleNotificationAction(
     final groupId = (data['groupId'] ?? '').toString();
     final otherUid =
         (data['chatUid'] ?? data['senderUid'] ?? data['fromUid'] ?? '')
-            .toString();
+           .toString();
     final messageId = (data['messageId'] ?? '').toString();
 
     if (actionId == 'like') {
       if (messageId.isEmpty) return;
       final ref = isGroup
           ? db
-              .collection('groups')
-              .doc(groupId)
-              .collection('groupMessages')
-              .doc(messageId)
+             .collection('groups')
+             .doc(groupId)
+             .collection('groupMessages')
+             .doc(messageId)
           : db
-              .collection('conversations')
-              .doc((data['convId'] ?? convIdFor(meUid, otherUid)).toString())
-              .collection('messages')
-              .doc(messageId);
+             .collection('conversations')
+             .doc((data['convId'] ?? convIdFor(meUid, otherUid)).toString())
+             .collection('messages')
+             .doc(messageId);
       await ref.update({'reactions.$meUid': '❤️'});
       return;
     }
@@ -153,50 +153,50 @@ Future<void> handleNotificationAction(
       if (groupId.isEmpty) return;
       final gRef = db.collection('groups').doc(groupId);
       await gRef.collection('groupMessages').add({
-        'senderId': meUid,
-        'senderName': meName,
-        'senderPhoto': mePhoto,
-        'text': text,
-        'type': 'text',
-        'imageUrl': '',
-        'audioUrl': '',
-        'durationSec': 0,
-        'seenBy': [meUid],
-        'createdAt': FieldValue.serverTimestamp(),
+       'senderId': meUid,
+       'senderName': meName,
+       'senderPhoto': mePhoto,
+       'text': text,
+       'type': 'text',
+       'imageUrl': '',
+       'audioUrl': '',
+       'durationSec': 0,
+       'seenBy': [meUid],
+       'createdAt': FieldValue.serverTimestamp(),
       });
       final g = await gRef.get();
       final members = List<String>.from(g.data()?['members'] ?? const []);
       await gRef.update({
-        'lastMessage': '$meName: $text',
-        'lastTime': FieldValue.serverTimestamp(),
+       'lastMessage': '$meName: $text',
+       'lastTime': FieldValue.serverTimestamp(),
         for (final m in members)
           if (m != meUid) 'unread.$m': FieldValue.increment(1),
-        'unread.$meUid': 0,
+       'unread.$meUid': 0,
       });
     } else {
       if (otherUid.isEmpty) return;
       final convRef = db
-          .collection('conversations')
-          .doc((data['convId'] ?? convIdFor(meUid, otherUid)).toString());
+         .collection('conversations')
+         .doc((data['convId'] ?? convIdFor(meUid, otherUid)).toString());
       await convRef.set({
-        'participants': [meUid, otherUid],
+       'participants': [meUid, otherUid],
       }, SetOptions(merge: true));
       await convRef.collection('messages').add({
-        'senderId': meUid,
-        'senderName': meName,
-        'text': text,
-        'type': 'text',
-        'imageUrl': '',
-        'audioUrl': '',
-        'durationSec': 0,
-        'seenBy': [meUid],
-        'createdAt': FieldValue.serverTimestamp(),
+       'senderId': meUid,
+       'senderName': meName,
+       'text': text,
+       'type': 'text',
+       'imageUrl': '',
+       'audioUrl': '',
+       'durationSec': 0,
+       'seenBy': [meUid],
+       'createdAt': FieldValue.serverTimestamp(),
       });
       await convRef.set({
-        'participants': [meUid, otherUid],
-        'lastMessage': text,
-        'lastTime': FieldValue.serverTimestamp(),
-        'unread': {otherUid: FieldValue.increment(1), meUid: 0},
+       'participants': [meUid, otherUid],
+       'lastMessage': text,
+       'lastTime': FieldValue.serverTimestamp(),
+       'unread': {otherUid: FieldValue.increment(1), meUid: 0},
       }, SetOptions(merge: true));
       // Notify the other side about the reply.
       pushNotify(otherUid, meName, text,
@@ -223,6 +223,9 @@ Future<void> setupNotifications() async {
   await FirebaseMessaging.instance.requestPermission();
   FirebaseMessaging.onMessage.listen((m) async {
     if (m.data['type'] == 'chat' || m.data['type'] == 'group') {
+      await playNotifSound();
+      await playReceivedSound();
+      vibratePattern();
       await showChatNotification(m.data);
       return;
     }
@@ -234,14 +237,16 @@ Future<void> setupNotifications() async {
     final title = n?.title ?? (m.data['title'] ?? 'Lumi Chat').toString();
     final body = n?.body ?? (m.data['body'] ?? '').toString();
     if (body.isEmpty && n == null) return;
+    await playNotifSound();
+    vibratePattern();
     localNotifs.show(
       m.hashCode,
       title,
       body,
       const NotificationDetails(
         android: AndroidNotificationDetails(
-          'lumi_chat_messages',
-          'Messages',
+         'lumi_chat_messages',
+         'Messages',
           importance: Importance.high,
           priority: Priority.high,
         ),
