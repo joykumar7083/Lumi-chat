@@ -143,13 +143,18 @@ jobs:
           # Kotlin script compile time. Use the new DSL API types
           # com.android.build.api.dsl.LibraryExtension /
           # ApplicationExtension, which expose a writable compileSdk.
-          # Build #82: registering afterEvaluate from the root subprojects
-          # block fails ("Cannot run Project.afterEvaluate when project
-          # already evaluated") because Flutter plugin subprojects are
-          # already evaluated by then. Use pluginManager.withPlugin hooks
-          # instead: for an already-applied plugin the callback fires
-          # immediately (after the module's own android{} block, so 36
-          # wins); for a not-yet-applied plugin it fires on apply.
+          # Build #82: registering afterEvaluate directly from the root
+          # subprojects block fails ("Cannot run Project.afterEvaluate
+          # when project already evaluated") for already-evaluated
+          # subprojects. Build #86: setting compileSdk directly inside
+          # pluginManager.withPlugin fires during plugin apply, BEFORE
+          # the plugin module's own android{compileSdk=31} block runs,
+          # so 31 overwrote 36 (flutter_webrtc stayed android-31).
+          # Fix: inside withPlugin (registered while the module is
+          # still evaluating, so legal), defer via afterEvaluate so 36
+          # is set after the module's android{} block. If the module
+          # was already evaluated, set it directly (android{} already
+          # ran, so 36 still wins).
           root_kts = 'android/build.gradle.kts'
           root_groovy = 'android/build.gradle'
           # Marker identifies OUR block: the Flutter template root gradle
@@ -160,10 +165,22 @@ jobs:
           // LUMI_COMPILE_SDK_OVERRIDE
           subprojects {
               pluginManager.withPlugin("com.android.library") {
-                  extensions.findByType(com.android.build.api.dsl.LibraryExtension::class.java)?.compileSdk = 36
+                  if (state.executed) {
+                      extensions.findByType(com.android.build.api.dsl.LibraryExtension::class.java)?.compileSdk = 36
+                  } else {
+                      afterEvaluate {
+                          extensions.findByType(com.android.build.api.dsl.LibraryExtension::class.java)?.compileSdk = 36
+                      }
+                  }
               }
               pluginManager.withPlugin("com.android.application") {
-                  extensions.findByType(com.android.build.api.dsl.ApplicationExtension::class.java)?.compileSdk = 36
+                  if (state.executed) {
+                      extensions.findByType(com.android.build.api.dsl.ApplicationExtension::class.java)?.compileSdk = 36
+                  } else {
+                      afterEvaluate {
+                          extensions.findByType(com.android.build.api.dsl.ApplicationExtension::class.java)?.compileSdk = 36
+                      }
+                  }
               }
           }
           """
@@ -173,7 +190,7 @@ jobs:
           override_groovy = """
           // LUMI_COMPILE_SDK_OVERRIDE
           subprojects { project ->
-              project.pluginManager.withPlugin('com.android.library') {
+              def lumiSetCompileSdk = {
                   def androidExt = project.extensions.findByName('android')
                   if (androidExt != null) {
                       try {
@@ -183,14 +200,18 @@ jobs:
                       }
                   }
               }
+              project.pluginManager.withPlugin('com.android.library') {
+                  if (project.state.executed) {
+                      lumiSetCompileSdk()
+                  } else {
+                      project.afterEvaluate { lumiSetCompileSdk() }
+                  }
+              }
               project.pluginManager.withPlugin('com.android.application') {
-                  def androidExt = project.extensions.findByName('android')
-                  if (androidExt != null) {
-                      try {
-                          androidExt.compileSdk = 36
-                      } catch (Exception ignored) {
-                          androidExt.compileSdkVersion(36)
-                      }
+                  if (project.state.executed) {
+                      lumiSetCompileSdk()
+                  } else {
+                      project.afterEvaluate { lumiSetCompileSdk() }
                   }
               }
           }
@@ -201,7 +222,7 @@ jobs:
                               'compileSdkVersion 36', 'compileSdkVersion(36)',
                               'LibraryExtension',
                               'AppExtension', 'ApplicationExtension',
-                              'androidExt')
+                              'androidExt', 'state.executed', 'lumiSetCompileSdk')
           def strip_old_override(text):
               # Remove ONLY our previous compileSdk override block(s):
               # marked blocks, plus unmarked old variants (deprecated
@@ -250,9 +271,10 @@ jobs:
               assert 'com.android.build.api.dsl.ApplicationExtension' in rs, 'root kts ApplicationExtension override missing'
               assert 'com.android.build.gradle.LibraryExtension' not in rs, 'deprecated LibraryExtension still present'
               assert 'com.android.build.gradle.AppExtension' not in rs, 'deprecated AppExtension still present'
-              assert 'afterEvaluate' not in rs.split('// LUMI_COMPILE_SDK_OVERRIDE', 1)[1], 'afterEvaluate in override block (build #82 failure)'
+              assert rs.split('// LUMI_COMPILE_SDK_OVERRIDE', 1)[1].count('afterEvaluate') == 2, 'root kts afterEvaluate deferral missing (build #86 timing fix)'
+              assert rs.split('// LUMI_COMPILE_SDK_OVERRIDE', 1)[1].count('state.executed') == 2, 'root kts state.executed guard missing'
               assert rs.count('// LUMI_COMPILE_SDK_OVERRIDE') == 1, 'expected exactly one marked override block in root kts'
-              assert rs.count('compileSdk = 36') == 2, 'root kts compileSdk 36 override missing'
+              assert rs.count('compileSdk = 36') == 4, 'root kts compileSdk 36 override missing'
           elif os.path.exists(root_groovy):
               rs = strip_old_override(open(root_groovy).read())
               rs = rs.rstrip() + '\n' + override_groovy
@@ -260,8 +282,9 @@ jobs:
               rs = open(root_groovy).read()
               assert "pluginManager.withPlugin('com.android.library')" in rs, 'root groovy library withPlugin hook missing'
               assert "pluginManager.withPlugin('com.android.application')" in rs, 'root groovy application withPlugin hook missing'
-              assert rs.count('androidExt.compileSdk = 36') == 2, 'root groovy compileSdk 36 override missing'
-              assert 'afterEvaluate' not in rs.split('// LUMI_COMPILE_SDK_OVERRIDE', 1)[1], 'afterEvaluate in groovy override block (build #82 failure)'
+              assert rs.count('androidExt.compileSdk = 36') == 1, 'root groovy compileSdk 36 override missing'
+              assert rs.split('// LUMI_COMPILE_SDK_OVERRIDE', 1)[1].count('afterEvaluate') == 2, 'root groovy afterEvaluate deferral missing (build #86 timing fix)'
+              assert rs.split('// LUMI_COMPILE_SDK_OVERRIDE', 1)[1].count('state.executed') == 2, 'root groovy state.executed guard missing'
               assert rs.count('// LUMI_COMPILE_SDK_OVERRIDE') == 1, 'expected exactly one marked override block in root groovy'
           else:
               sys.exit('root build.gradle(.kts) not found')
