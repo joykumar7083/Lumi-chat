@@ -90,10 +90,11 @@ jobs:
                              r'\1\n    id("com.google.gms.google-services")', s, count=1)
               s = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', s)
               s = re.sub(r'minSdk\s*=\s*\d+', 'minSdk = 23', s)
-              # Build #64 fix: flutter_webrtc + deps need compileSdk 34+.
-              s = re.sub(r'compileSdk\s*=\s*flutter\.compileSdkVersion', 'compileSdk = 35', s)
-              s = re.sub(r'compileSdk\s*=\s*\d+', 'compileSdk = 35', s)
+              # Build #64/#84 fix: flutter_webrtc + deps need compileSdk 36.
+              s = re.sub(r'compileSdk\s*=\s*flutter\.compileSdkVersion', 'compileSdk = 36', s)
+              s = re.sub(r'compileSdk\s*=\s*\d+', 'compileSdk = 36', s)
               s = re.sub(r'targetSdk\s*=\s*flutter\.targetSdkVersion', 'targetSdk = 35', s)
+              s = re.sub(r'targetSdk\s*=\s*\d+', 'targetSdk = 35', s)
               if 'coreLibraryDesugaringEnabled' not in s:
                   s = s.replace('compileOptions {',
                                 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
@@ -107,9 +108,10 @@ jobs:
                              r"\1\n    id 'com.google.gms.google-services'", s, count=1)
               s = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 23', s)
               s = re.sub(r'minSdkVersion\s+\d+', 'minSdkVersion 23', s)
-              s = re.sub(r'compileSdkVersion\s+flutter\.compileSdkVersion', 'compileSdkVersion 35', s)
-              s = re.sub(r'compileSdkVersion\s+\d+', 'compileSdkVersion 35', s)
+              s = re.sub(r'compileSdkVersion\s+flutter\.compileSdkVersion', 'compileSdkVersion 36', s)
+              s = re.sub(r'compileSdkVersion\s+\d+', 'compileSdkVersion 36', s)
               s = re.sub(r'targetSdkVersion\s+flutter\.targetSdkVersion', 'targetSdkVersion 35', s)
+              s = re.sub(r'targetSdkVersion\s+\d+', 'targetSdkVersion 35', s)
               if 'coreLibraryDesugaringEnabled' not in s:
                   s = s.replace('compileOptions {',
                                 'compileOptions {\n        coreLibraryDesugaringEnabled true', 1)
@@ -130,10 +132,11 @@ jobs:
           assert 'com.google.gms.google-services' in settings, 'settings plugin missing'
           assert 'com.google.gms.google-services' in app, 'app plugin missing'
           assert '23' in app, 'minSdk patch missing'
-          assert '35' in app, 'compileSdk 35 patch missing in app gradle'
-          # --- Root gradle: force compileSdk 35 on ALL plugin modules ---
+          assert ('compileSdk = 36' in app or 'compileSdkVersion 36' in app), 'compileSdk 36 patch missing in app gradle'
+          assert ('targetSdk = 35' in app or 'targetSdkVersion 35' in app), 'targetSdk 35 patch missing in app gradle'
+          # --- Root gradle: force compileSdk 36 on ALL plugin modules ---
           # flutter_webrtc compiles against android-31 by default while its
-          # dependencies require 34+ (build #64 failure).
+          # dependencies require 36 (build #64/#84 failures).
           # AGP 9 (build #81): android.newDsl=true is the default, so the old
           # com.android.build.gradle.LibraryExtension / AppExtension types
           # are deprecated/unused and their compileSdk is unresolved at
@@ -145,7 +148,7 @@ jobs:
           # already evaluated") because Flutter plugin subprojects are
           # already evaluated by then. Use pluginManager.withPlugin hooks
           # instead: for an already-applied plugin the callback fires
-          # immediately (after the module's own android{} block, so 35
+          # immediately (after the module's own android{} block, so 36
           # wins); for a not-yet-applied plugin it fires on apply.
           root_kts = 'android/build.gradle.kts'
           root_groovy = 'android/build.gradle'
@@ -157,10 +160,10 @@ jobs:
           // LUMI_COMPILE_SDK_OVERRIDE
           subprojects {
               pluginManager.withPlugin("com.android.library") {
-                  extensions.findByType(com.android.build.api.dsl.LibraryExtension::class.java)?.compileSdk = 35
+                  extensions.findByType(com.android.build.api.dsl.LibraryExtension::class.java)?.compileSdk = 36
               }
               pluginManager.withPlugin("com.android.application") {
-                  extensions.findByType(com.android.build.api.dsl.ApplicationExtension::class.java)?.compileSdk = 35
+                  extensions.findByType(com.android.build.api.dsl.ApplicationExtension::class.java)?.compileSdk = 36
               }
           }
           """
@@ -174,9 +177,9 @@ jobs:
                   def androidExt = project.extensions.findByName('android')
                   if (androidExt != null) {
                       try {
-                          androidExt.compileSdk = 35
+                          androidExt.compileSdk = 36
                       } catch (Exception ignored) {
-                          androidExt.compileSdkVersion(35)
+                          androidExt.compileSdkVersion(36)
                       }
                   }
               }
@@ -184,9 +187,9 @@ jobs:
                   def androidExt = project.extensions.findByName('android')
                   if (androidExt != null) {
                       try {
-                          androidExt.compileSdk = 35
+                          androidExt.compileSdk = 36
                       } catch (Exception ignored) {
-                          androidExt.compileSdkVersion(35)
+                          androidExt.compileSdkVersion(36)
                       }
                   }
               }
@@ -194,7 +197,9 @@ jobs:
           """
           OVERRIDE_MARKERS = ('LUMI_COMPILE_SDK_OVERRIDE',
                               'compileSdk = 35', 'compileSdkVersion 35',
-                              'compileSdkVersion(35)', 'LibraryExtension',
+                              'compileSdkVersion(35)', 'compileSdk = 36',
+                              'compileSdkVersion 36', 'compileSdkVersion(36)',
+                              'LibraryExtension',
                               'AppExtension', 'ApplicationExtension',
                               'androidExt')
           def strip_old_override(text):
@@ -247,7 +252,7 @@ jobs:
               assert 'com.android.build.gradle.AppExtension' not in rs, 'deprecated AppExtension still present'
               assert 'afterEvaluate' not in rs.split('// LUMI_COMPILE_SDK_OVERRIDE', 1)[1], 'afterEvaluate in override block (build #82 failure)'
               assert rs.count('// LUMI_COMPILE_SDK_OVERRIDE') == 1, 'expected exactly one marked override block in root kts'
-              assert 'compileSdk = 35' in rs, 'root kts compileSdk override missing'
+              assert rs.count('compileSdk = 36') == 2, 'root kts compileSdk 36 override missing'
           elif os.path.exists(root_groovy):
               rs = strip_old_override(open(root_groovy).read())
               rs = rs.rstrip() + '\n' + override_groovy
@@ -255,7 +260,7 @@ jobs:
               rs = open(root_groovy).read()
               assert "pluginManager.withPlugin('com.android.library')" in rs, 'root groovy library withPlugin hook missing'
               assert "pluginManager.withPlugin('com.android.application')" in rs, 'root groovy application withPlugin hook missing'
-              assert 'androidExt.compileSdk = 35' in rs, 'root groovy compileSdk override missing'
+              assert rs.count('androidExt.compileSdk = 36') == 2, 'root groovy compileSdk 36 override missing'
               assert 'afterEvaluate' not in rs.split('// LUMI_COMPILE_SDK_OVERRIDE', 1)[1], 'afterEvaluate in groovy override block (build #82 failure)'
               assert rs.count('// LUMI_COMPILE_SDK_OVERRIDE') == 1, 'expected exactly one marked override block in root groovy'
           else:
@@ -264,9 +269,13 @@ jobs:
           props = 'android/gradle.properties'
           if os.path.exists(props):
               ps = open(props).read()
-              if 'suppressUnsupportedCompileSdk' not in ps:
-                  open(props, 'w').write(ps + '\nandroid.suppressUnsupportedCompileSdk=35\n')
-          print('compileSdk 35 override OK')
+              if 'suppressUnsupportedCompileSdk' in ps:
+                  ps = re.sub(r'android\.suppressUnsupportedCompileSdk\s*=\s*\d+',
+                              'android.suppressUnsupportedCompileSdk=36', ps)
+                  open(props, 'w').write(ps)
+              else:
+                  open(props, 'w').write(ps + '\nandroid.suppressUnsupportedCompileSdk=36\n')
+          print('compileSdk 36 override OK')
           # --- AndroidManifest: permissions + uCrop activity (image_cropper) ---
           manifest = 'android/app/src/main/AndroidManifest.xml'
           ms = open(manifest).read()
