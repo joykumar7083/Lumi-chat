@@ -159,7 +159,7 @@ Future<void> startAudioCall(
      'status': 'ringing',
      'createdAt': FieldValue.serverTimestamp(),
     });
-    pushNotify(other.uid, me.name, 'Incoming audio call',
+    final pushed = await pushNotify(other.uid, me.name, 'Incoming audio call',
         data: {
          'type': 'call',
          'callId': callRef.id,
@@ -169,6 +169,10 @@ Future<void> startAudioCall(
         avatarUrl: me.photoUrl,
         senderUid: me.uid,
         senderName: me.name);
+    if (!pushed && context.mounted) {
+      showToast(context,
+          'Calling... if their phone does not ring, their notifications may be off');
+    }
     if (!context.mounted) return;
     Navigator.push(
       context,
@@ -181,6 +185,54 @@ Future<void> startAudioCall(
       showToast(context, 'Could not start call: ${friendlyError(e)}',
           error: true);
     }
+  }
+}
+
+
+/// Call ids already shown on this phone (watcher + FCM paths share it,
+/// so the incoming screen never opens twice for one call).
+final Set<String> shownCallIds = {};
+
+/// Open the incoming-call screen from an FCM push (foreground message,
+/// notification tap, or Accept action). Verifies the call is still
+/// ringing first. [accept] goes straight into the call.
+Future<bool> openIncomingCallFromPush(Map<String, dynamic> data,
+    {bool accept = false}) async {
+  try {
+    final callId = (data['callId'] ?? '').toString();
+    final uid = auth.currentUser?.uid;
+    if (callId.isEmpty || uid == null) return false;
+    if (!accept && shownCallIds.contains(callId)) return true;
+    final callDoc = await db.collection('calls').doc(callId).get();
+    final cd = callDoc.data();
+    if (!callDoc.exists || cd?['status'] != 'ringing') return false;
+    if (cd?['calleeId'] != uid) return false;
+    final callerId = (cd?['callerId'] ?? data['callerId'] ?? '').toString();
+    if (callerId.isEmpty) return false;
+    final blocked =
+        await db.collection('blockedUsers').doc('${uid}_$callerId').get();
+    if (blocked.exists) return false;
+    final meDoc = await db.collection('users').doc(uid).get();
+    final callerDoc = await db.collection('users').doc(callerId).get();
+    if (!meDoc.exists || !callerDoc.exists) return false;
+    final nav = navigatorKey.currentState;
+    if (nav == null) return false;
+    shownCallIds.add(callId);
+    await cancelCallNotification();
+    nav.push(MaterialPageRoute(
+        builder: (_) => accept
+            ? CallPage(
+                me: AppUser.fromDoc(meDoc),
+                other: AppUser.fromDoc(callerDoc),
+                callId: callId,
+                isCaller: false)
+            : IncomingCallPage(
+                me: AppUser.fromDoc(meDoc),
+                caller: AppUser.fromDoc(callerDoc),
+                callId: callId)));
+    return true;
+  } catch (_) {
+    return false;
   }
 }
 
@@ -197,11 +249,23 @@ class IncomingCallWatcher extends StatefulWidget {
 
 class _IncomingCallWatcherState extends State<IncomingCallWatcher> {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sub;
-  final Set<String> _shown = {};
 
   @override
   void initState() {
     super.initState();
+    _listen();
+  }
+
+  @override
+  void didUpdateWidget(IncomingCallWatcher oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.me.uid != widget.me.uid) {
+      _sub?.cancel();
+      _listen();
+    }
+  }
+
+  void _listen() {
     _sub = db
        .collection('calls')
        .where('calleeId', isEqualTo: widget.me.uid)
@@ -209,14 +273,19 @@ class _IncomingCallWatcherState extends State<IncomingCallWatcher> {
        .listen((snap) {
       for (final d in snap.docs) {
         final data = d.data();
-        if (data['status'] != 'ringing') continue;
-        if (_shown.contains(d.id)) continue;
+        if (data['status'] != 'ringing') {
+          // Call ended/missed/rejected elsewhere: clear the ringing
+          // notification so it does not stay stuck on the phone.
+          if (shownCallIds.contains(d.id)) cancelCallNotification();
+          continue;
+        }
+        if (shownCallIds.contains(d.id)) continue;
         final created = data['createdAt'] as Timestamp?;
         if (created != null &&
             DateTime.now().difference(created.toDate()).inSeconds > 60) {
           continue; // stale ring, ignore
         }
-        _shown.add(d.id);
+        shownCallIds.add(d.id);
         _openIncoming(d.id, data);
       }
     }, onError: (_) {});
@@ -244,6 +313,7 @@ class _IncomingCallWatcherState extends State<IncomingCallWatcher> {
       final caller = AppUser.fromDoc(callerDoc);
       final nav = navigatorKey.currentState;
       if (nav == null) return;
+      await cancelCallNotification();
       nav.push(MaterialPageRoute(
           builder: (_) => IncomingCallPage(
               me: widget.me, caller: caller, callId: callId)));
@@ -281,6 +351,7 @@ class _IncomingCallPageState extends State<IncomingCallPage> {
   @override
   void initState() {
     super.initState();
+    cancelCallNotification();
     playRingtone();
     vibratePattern();
     _buzz = Timer.periodic(const Duration(milliseconds: 1500), (_) {
@@ -841,7 +912,7 @@ Future<void> showCallNotification(Map<String, dynamic> data) async {
     try {
       final r = await http
          .get(Uri.parse(avatarUrl))
-         .timeout(const Duration(seconds: 5));
+         .timeout(const Duration(seconds: 3));
       if (r.statusCode == 200 && r.bodyBytes.isNotEmpty) {
         largeIcon = ByteArrayAndroidBitmap(r.bodyBytes);
       }
@@ -862,6 +933,14 @@ Future<void> showCallNotification(Map<String, dynamic> data) async {
         fullScreenIntent: true,
         ongoing: true,
         autoCancel: false,
+        playSound: true,
+        enableVibration: true,
+        vibrationPattern: Int64List.fromList([0, 700, 400, 700, 400, 700]),
+        audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+        visibility: NotificationVisibility.public,
+        timeoutAfter: 45000,
+        // FLAG_INSISTENT: ringtone repeats until answered/dismissed.
+        additionalFlags: Int32List.fromList([4]),
         largeIcon: largeIcon,
         actions: const <AndroidNotificationAction>[
           AndroidNotificationAction('call_reject', 'Reject',
@@ -885,5 +964,11 @@ Future<void> rejectCallFromNotification(
      'status': 'rejected',
      'endedAt': FieldValue.serverTimestamp(),
     });
+  } catch (_) {}
+}
+
+Future<void> cancelCallNotification() async {
+  try {
+    await localNotifs.cancel(777001);
   } catch (_) {}
 }
