@@ -458,6 +458,12 @@ class _SettingsPageState extends State<SettingsPage> {
                   subtitle: 'Recent logins on this account',
                   onTap: () => _go(LoginActivityPage(me: me))),
               MenuRow(
+                  icon: CupertinoIcons.device_phone_portrait,
+                  title: 'Devices',
+                  subtitle: 'Signed-in devices, remote logout',
+                  color: const Color(0xFF2DD4BF),
+                  onTap: () => _go(DevicesPage(me: me))),
+              MenuRow(
                   icon: CupertinoIcons.person_crop_circle_badge_plus,
                   title: 'Invite friends',
                   subtitle: 'Copy an invite message',
