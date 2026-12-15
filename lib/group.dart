@@ -4,7 +4,9 @@ part of 'main.dart';
 
 class CreateGroupPage extends StatefulWidget {
   final AppUser me;
-  const CreateGroupPage({super.key, required this.me});
+  final String? initialSelectedUid;
+  const CreateGroupPage(
+      {super.key, required this.me, this.initialSelectedUid});
   @override
   State<CreateGroupPage> createState() => _CreateGroupPageState();
 }
@@ -13,6 +15,14 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
   final nameC = TextEditingController();
   final selected = <String>{};
   bool busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialSelectedUid != null) {
+      selected.add(widget.initialSelectedUid!);
+    }
+  }
 
   Future<void> _create() async {
     if (nameC.text.trim().isEmpty) {
