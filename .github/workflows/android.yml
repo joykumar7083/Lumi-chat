@@ -136,39 +136,72 @@ jobs:
           # dependencies require 34+ (build #64 failure). afterEvaluate in
           # the root project runs after each plugin sets its own value, so
           # this override wins for every library/app subproject.
+          # AGP 9 (build #81): android.newDsl=true is the default, so the old
+          # com.android.build.gradle.LibraryExtension / AppExtension types
+          # are deprecated/unused and their compileSdk is unresolved at
+          # Kotlin script compile time. Use the new DSL API types
+          # com.android.build.api.dsl.LibraryExtension /
+          # ApplicationExtension, which expose a writable compileSdk.
           root_kts = 'android/build.gradle.kts'
           root_groovy = 'android/build.gradle'
           override_kts = '''
           subprojects {
               afterEvaluate {
-                  extensions.findByType(com.android.build.gradle.LibraryExtension::class.java)?.let {
+                  extensions.findByType(com.android.build.api.dsl.LibraryExtension::class.java)?.let {
                       it.compileSdk = 35
                   }
-                  extensions.findByType(com.android.build.gradle.AppExtension::class.java)?.let {
+                  extensions.findByType(com.android.build.api.dsl.ApplicationExtension::class.java)?.let {
                       it.compileSdk = 35
                   }
               }
           }
           '''
+          # Groovy is dynamically typed, so no compile-time type reference:
+          # set the new-DSL compileSdk property when present, and fall back
+          # to the legacy compileSdkVersion method on older AGP.
           override_groovy = '''
           subprojects { project ->
               project.afterEvaluate {
-                  if (project.hasProperty('android')) {
-                      project.android { compileSdkVersion 35 }
+                  def androidExt = project.extensions.findByName('android')
+                  if (androidExt != null) {
+                      try {
+                          androidExt.compileSdk = 35
+                      } catch (Exception ignored) {
+                          androidExt.compileSdkVersion(35)
+                      }
                   }
               }
           }
           '''
           if os.path.exists(root_kts):
               rs = open(root_kts).read()
-              if 'compileSdk = 35' not in rs:
-                  open(root_kts, 'w').write(rs + override_kts)
-              assert 'compileSdk = 35' in open(root_kts).read(), 'root kts compileSdk override missing'
+              # Migrate a previously patched tree: rewrite the deprecated
+              # AGP <9 types in place instead of appending a second block
+              # (the old block would still fail script compilation).
+              rs = rs.replace('com.android.build.gradle.LibraryExtension',
+                              'com.android.build.api.dsl.LibraryExtension')
+              rs = rs.replace('com.android.build.gradle.AppExtension',
+                              'com.android.build.api.dsl.ApplicationExtension')
+              if 'com.android.build.api.dsl.LibraryExtension' not in rs:
+                  rs = rs + override_kts
+              open(root_kts, 'w').write(rs)
+              rs = open(root_kts).read()
+              assert 'com.android.build.api.dsl.LibraryExtension' in rs, 'root kts LibraryExtension override missing'
+              assert 'com.android.build.api.dsl.ApplicationExtension' in rs, 'root kts ApplicationExtension override missing'
+              assert 'com.android.build.gradle.LibraryExtension' not in rs, 'deprecated LibraryExtension still present'
+              assert 'com.android.build.gradle.AppExtension' not in rs, 'deprecated AppExtension still present'
+              assert 'compileSdk = 35' in rs, 'root kts compileSdk override missing'
           elif os.path.exists(root_groovy):
               rs = open(root_groovy).read()
-              if 'compileSdkVersion 35' not in rs:
-                  open(root_groovy, 'w').write(rs + override_groovy)
-              assert 'compileSdkVersion 35' in open(root_groovy).read(), 'root groovy compileSdk override missing'
+              # Drop the legacy-only override from a previously patched tree.
+              rs = re.sub(r"\nsubprojects \{ project ->\n    project\.afterEvaluate \{\n"
+                          r"        if \(project\.hasProperty\('android'\)\) \{\n"
+                          r"            project\.android \{ compileSdkVersion 35 \}\n"
+                          r"        \}\n    \}\n\}\n", '\n', rs)
+              if 'androidExt.compileSdk = 35' not in rs:
+                  rs = rs + override_groovy
+              open(root_groovy, 'w').write(rs)
+              assert 'androidExt.compileSdk = 35' in open(root_groovy).read(), 'root groovy compileSdk override missing'
           else:
               sys.exit('root build.gradle(.kts) not found')
           # Suppress unsupported-compileSdk warnings as errors on older AGP.
