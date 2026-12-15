@@ -1,7 +1,7 @@
 name: lumi_chat
 description: Lumi Chat - premium chat app for friends.
 publish_to: 'none'
-version: 1.13.0+14
+version: 1.15.0+16
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
