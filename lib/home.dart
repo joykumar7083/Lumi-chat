@@ -155,33 +155,7 @@ class _HomePageState extends State<HomePage> {
                               Positioned(
                                 right: -14,
                                 top: -7,
-                                child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                                  stream: db
-                                      .collection('notifications')
-                                      .where('toUid', isEqualTo: me.uid)
-                                      .snapshots(),
-                                  builder: (context, ns) {
-                                    final unread = (ns.data?.docs ?? [])
-                                        .where((d) => d.data()['read'] != true)
-                                        .length;
-                                    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                                      stream: db
-                                          .collection('mails')
-                                          .where('toUid', isEqualTo: me.uid)
-                                          .snapshots(),
-                                      builder: (context, ms) {
-                                        final mailUnread =
-                                            (ms.data?.docs ?? [])
-                                                .where((d) =>
-                                                    d.data()['read'] != true &&
-                                                    d.data()['trashed'] != true)
-                                                .length;
-                                        return CountDot(
-                                            count: unread + mailUnread);
-                                      },
-                                    );
-                                  },
-                                ),
+                                child: SettingsCountDot(uid: me.uid),
                               ),
                             if (i == 5 && me.isAdmin)
                               Positioned(
