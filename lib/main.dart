@@ -54,8 +54,8 @@ part 'update_admin.dart';
 
 // Final rules: no admin bootstrap. New accounts are plain users;
 // only an existing admin can grant badges/roles from the Admin tab.
-const int appVersionCode = 15;
-const String appVersionName = '1.14.0';
+const int appVersionCode = 16;
+const String appVersionName = '1.15.0';
 
 /// Cloudflare Worker that receives raw image bytes and stores them in the
 /// R2 bucket `lumi-chat-media` (secret key stays server-side, never in app).
@@ -197,6 +197,10 @@ class AppUser {
   final String songUrl;
   final String banReason;
   final bool isPrivate;
+  final String followerListVisibility; // everyone/followers/only_me
+  final int displayFollowers; // -1 = real count, >=0 = display override
+  final int displayFollowing;
+  final int displayPosts;
   final String birthday;
   final String profileLink;
   final int profileViews;
@@ -220,6 +224,10 @@ class AppUser {
     this.songUrl = '',
     this.banReason = '',
     this.isPrivate = false,
+    this.followerListVisibility = '',
+    this.displayFollowers = -1,
+    this.displayFollowing = -1,
+    this.displayPosts = -1,
     this.birthday = '',
     this.profileLink = '',
     this.profileViews = 0,
@@ -246,6 +254,11 @@ class AppUser {
       songUrl: (d['songUrl'] ?? '').toString(),
       banReason: (d['banReason'] ?? '').toString(),
       isPrivate: d['isPrivate'] == true,
+      followerListVisibility:
+          (d['followerListVisibility'] ?? '').toString(),
+      displayFollowers: (d['displayFollowers'] as num?)?.toInt() ?? -1,
+      displayFollowing: (d['displayFollowing'] as num?)?.toInt() ?? -1,
+      displayPosts: (d['displayPosts'] as num?)?.toInt() ?? -1,
       birthday: (d['birthday'] ?? '').toString(),
       profileLink: (d['profileLink'] ?? '').toString(),
       profileViews: (d['profileViews'] as num?)?.toInt() ?? 0,
@@ -257,6 +270,9 @@ class AppUser {
   }
 
   bool get isAdmin => role == 'admin';
+  String get listVisibility => followerListVisibility.isNotEmpty
+      ? followerListVisibility
+      : (isPrivate ? 'followers' : 'everyone');
 }
 
 Stream<AppUser?> userStream(String uid) => db
@@ -397,6 +413,15 @@ Future<void> setCloseFriend(String me, String other, bool close) async {
   } else {
     await ref.delete();
   }
+}
+
+String formatCount(int n) {
+  if (n < 1000) return '$n';
+  String trim(double v) =>
+      v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(1);
+  if (n < 1000000) return '${trim(n / 1000)}K';
+  if (n < 1000000000) return '${trim(n / 1000000)}M';
+  return '${trim(n / 1000000000)}B';
 }
 
 String timeLabel(Timestamp? ts) {
@@ -2287,16 +2312,7 @@ class ProfilePage extends StatelessWidget {
                             fontWeight: FontWeight.w800,
                             fontSize: 16)),
                     const SizedBox(width: 9),
-                    StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                      stream: db
-                          .collection('notifications')
-                          .where('toUid', isEqualTo: me.uid)
-                          .snapshots(),
-                      builder: (context, ns) => CountDot(
-                          count: (ns.data?.docs ?? [])
-                              .where((d) => d.data()['read'] != true)
-                              .length),
-                    ),
+                    SettingsCountDot(uid: me.uid),
                   ]),
             ),
           ),
