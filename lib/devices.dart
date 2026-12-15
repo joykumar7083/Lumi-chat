@@ -80,10 +80,10 @@ Future<void> saveAccountOnDevice(String email, String password) async {
   try {
     final uid = auth.currentUser?.uid;
     if (uid != null) {
-      final d = await db.collection('users').doc(uid).get();
-      name = (d.data()?['name'] ?? '').toString();
-      username = (d.data()?['username'] ?? '').toString();
-      photoUrl = (d.data()?['photoUrl'] ?? '').toString();
+      final d = await cachedUser(uid);
+      name = d?.name ?? '';
+      username = d?.username ?? '';
+      photoUrl = d?.photoUrl ?? '';
     }
   } catch (_) {}
   final accounts = await savedAccounts();
@@ -223,6 +223,7 @@ Future<bool> registerSession(AppUser me, {required bool freshLogin}) async {
             .collection('users')
             .doc(me.uid)
             .collection('sessions')
+            .limit(50)
             .get();
         for (final s in sessions.docs) {
           if (s.id == deviceId) continue;
@@ -276,6 +277,7 @@ class DevicesPage extends StatelessWidget {
                 .collection('users')
                 .doc(me.uid)
                 .collection('sessions')
+                .limit(50)
                 .snapshots(),
             builder: (context, snap) {
               if (!snap.hasData) {
@@ -998,7 +1000,7 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
       stream: convRef
           .collection('messages')
           .orderBy('createdAt', descending: true)
-          .limit(300)
+          .limit(50)
           .snapshots(),
       builder: (context, snap) {
         if (!snap.hasData) {
