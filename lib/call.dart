@@ -67,7 +67,7 @@ Future<void> logCallHistory({
         .collection('conversations')
         .doc(convIdFor(caller.uid, calleeUid));
     await convRef.set({
-      'participants': [caller.uid, calleeUid],
+      'participants': sortedPair(caller.uid, calleeUid),
     }, SetOptions(merge: true));
     await convRef.collection('messages').doc('call_$callId').set({
       'senderId': caller.uid,
@@ -83,7 +83,7 @@ Future<void> logCallHistory({
       'createdAt': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
     await convRef.set({
-      'participants': [caller.uid, calleeUid],
+      'participants': sortedPair(caller.uid, calleeUid),
       'lastMessage': text,
       'lastTime': FieldValue.serverTimestamp(),
     }, SetOptions(merge: true));
