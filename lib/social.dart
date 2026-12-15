@@ -78,6 +78,27 @@ Future<void> handleNotificationData(Map<String, dynamic> data) async {
           openComments: type != 'post_like');
       return;
     }
+    if (type == 'call') {
+      final callId = (data['callId'] ?? '').toString();
+      if (callId.isEmpty) return;
+      final callDoc = await db.collection('calls').doc(callId).get();
+      if (!callDoc.exists ||
+          callDoc.data()?['status'] != 'ringing') {
+        return;
+      }
+      final callerId =
+          (callDoc.data()?['callerId'] ?? data['callerId'] ?? '')
+              .toString();
+      if (callerId.isEmpty) return;
+      final callerDoc = await db.collection('users').doc(callerId).get();
+      if (!callerDoc.exists) return;
+      nav.push(MaterialPageRoute(
+          builder: (_) => IncomingCallPage(
+              me: me,
+              caller: AppUser.fromDoc(callerDoc),
+              callId: callId)));
+      return;
+    }
     if (type == 'follow_request') {
       nav.push(MaterialPageRoute(builder: (_) => FriendsPage(me: me)));
       return;
