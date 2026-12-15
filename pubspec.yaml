@@ -1,7 +1,7 @@
 name: lumi_chat
 description: Lumi Chat - premium chat app for friends.
 publish_to: 'none'
-version: 1.10.0+11
+version: 1.11.0+12
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -27,6 +27,8 @@ dependencies:
   flutter_webrtc: ^0.12.5
   open_filex: ^4.5.0
   gal: ^2.3.0
+  flutter_secure_storage: ^9.2.2
+  device_info_plus: ^11.2.0
 
 dev_dependencies:
   flutter_test:
