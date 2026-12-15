@@ -616,7 +616,7 @@ class _AdminUpdatePageState extends State<AdminUpdatePage> {
                       ]),
                       const SizedBox(height: 10),
                       Text(
-                        'This phone: Lumi Chat v$appVersionName ($appVersionCode)\n'
+                        'This phone: Lumi Chat v$realVersionName ($realVersionCode)\n'
                         '${(cfg['updateFileName'] ?? '').toString().isEmpty ? '' : 'File: ${cfg['updateFileName']}\n'}'
                         '${size > 0 ? 'Size: ${fmtBytes(size)}\n' : ''}'
                         'Source: ${(cfg['updateSource'] ?? 'manual').toString()}\n'
