@@ -170,6 +170,39 @@ class _GroupChatPageState extends State<GroupChatPage> {
   Future<void> _send({String? imageUrl, String? audioUrl, int durationSec = 0, String? sticker}) async {
     final text = sticker ?? textC.text.trim();
     if (text.isEmpty && imageUrl == null && audioUrl == null) return;
+    // Banned words + slow mode (anti-spam).
+    try {
+      final g0 = await groupRef.get();
+      final slow = (g0.data()?['slowModeSec'] as num?)?.toInt() ?? 0;
+      final admins = List<String>.from(g0.data()?['admins'] ?? const []);
+      if (slow > 0 && !admins.contains(widget.me.uid) && !widget.me.isAdmin) {
+        final last = ((g0.data()?['lastSentAt'] as Map?)?[widget.me.uid]
+            as Timestamp?);
+        if (last != null) {
+          final wait = slow -
+              DateTime.now().difference(last.toDate()).inSeconds;
+          if (wait > 0) {
+            if (mounted) {
+              showToast(context, 'Slow mode: wait ${wait}s', error: true);
+            }
+            return;
+          }
+        }
+      }
+    } catch (_) {}
+    if (sticker == null && imageUrl == null && audioUrl == null) {
+      final bad = await bannedWords();
+      final hit =
+          bad.where((w) => text.toLowerCase().contains(w)).toList();
+      if (hit.isNotEmpty) {
+        if (mounted) {
+          showToast(context,
+              'Message blocked: contains a banned word (${hit.first})',
+              error: true);
+        }
+        return;
+      }
+    }
     textC.clear();
     final reply = replyData;
     final rid = replyId;
@@ -219,6 +252,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
     final members = List<String>.from(g.data()?['members'] ?? const []);
     final gname = (g.data()?['name'] ?? 'Group').toString();
     await groupRef.update({
+      'lastSentAt.${widget.me.uid}': FieldValue.serverTimestamp(),
       'lastMessage': '${widget.me.name}: $preview',
       'lastTime': FieldValue.serverTimestamp(),
       for (final m in members)
@@ -235,6 +269,49 @@ class _GroupChatPageState extends State<GroupChatPage> {
             messageId: msgRef.id);
       }
     }
+  }
+
+  Future<void> _createPoll() async {
+    final q = await lumiTextDialog(context,
+        title: 'Create poll',
+        hint: 'Question',
+        action: 'Next');
+    if (q == null || q.trim().isEmpty || !mounted) return;
+    final opts = await lumiTextDialog(context,
+        title: 'Poll options',
+        hint: 'Option 1, Option 2, Option 3',
+        action: 'Create poll');
+    if (opts == null || !mounted) return;
+    final options = opts
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .take(6)
+        .toList();
+    if (options.length < 2) {
+      showToast(context, 'Add at least 2 options separated by commas',
+          error: true);
+      return;
+    }
+    await groupRef.collection('groupMessages').add({
+      'senderId': widget.me.uid,
+      'senderName': widget.me.name,
+      'senderPhoto': widget.me.photoUrl,
+      'senderBadge': widget.me.badge,
+      'text': q.trim(),
+      'type': 'poll',
+      'pollOptions': options,
+      'pollVotes': <String, dynamic>{},
+      'imageUrl': '',
+      'audioUrl': '',
+      'durationSec': 0,
+      'seenBy': [widget.me.uid],
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    await groupRef.update({
+      'lastMessage': '${widget.me.name}: 📊 Poll',
+      'lastTime': FieldValue.serverTimestamp(),
+    });
   }
 
   Future<void> _imageTap() async {
@@ -306,6 +383,105 @@ class _GroupChatPageState extends State<GroupChatPage> {
               ]),
             ),
             actions: [
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert, color: textMain),
+                color: card2,
+                onSelected: (v) async {
+                  final admins =
+                      List<String>.from(g['admins'] ?? const []);
+                  final isGroupAdmin =
+                      admins.contains(widget.me.uid) || widget.me.isAdmin;
+                  if (v == 'poll') {
+                    await _createPoll();
+                  } else if (v == 'announce') {
+                    if (!isGroupAdmin) {
+                      showToast(context, 'Only group admins can pin an announcement',
+                          error: true);
+                      return;
+                    }
+                    final t = await lumiTextDialog(context,
+                        title: 'Group announcement',
+                        initial: (g['announcement'] ?? '').toString(),
+                        hint: 'Announcement (empty to remove)',
+                        action: 'Pin');
+                    if (t != null) {
+                      await groupRef.set({'announcement': t.trim()},
+                          SetOptions(merge: true));
+                    }
+                  } else if (v == 'slow') {
+                    if (!isGroupAdmin) {
+                      showToast(context, 'Only group admins can set slow mode',
+                          error: true);
+                      return;
+                    }
+                    final picked = await lumiSheet<int>(context,
+                        title: 'Slow mode (anti-spam)',
+                        child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                          for (final sec in [0, 5, 10, 30, 60])
+                            ListTile(
+                              leading: Icon(CupertinoIcons.timer,
+                                  color: accentColors.$1),
+                              title: Text(
+                                  sec == 0 ? 'Off' : '1 message / ${sec}s',
+                                  style:
+                                      const TextStyle(color: textMain)),
+                              onTap: () => Navigator.pop(context, sec),
+                            ),
+                            ]));
+                    if (picked != null) {
+                      await groupRef.set({'slowModeSec': picked},
+                          SetOptions(merge: true));
+                      if (context.mounted) {
+                        showToast(context,
+                            picked == 0 ? 'Slow mode off' : 'Slow mode on 🐌');
+                      }
+                    }
+                  } else if (v == 'delete') {
+                    final canDelete = widget.me.isAdmin ||
+                        g['createdBy'] == widget.me.uid;
+                    if (!canDelete) {
+                      showToast(context,
+                          'Only the group creator or admin can delete this group',
+                          error: true);
+                      return;
+                    }
+                    final ok = await lumiConfirm(
+                        context,
+                        'Delete group?',
+                        'This group and all its messages will be permanently deleted.',
+                        action: 'Delete group',
+                        destructive: true);
+                    if (!ok) return;
+                    await deleteGroupWithMessages(widget.groupId);
+                    await adminLog(widget.me, 'delete_group',
+                        (g['name'] ?? widget.groupId).toString());
+                    if (context.mounted) {
+                      Navigator.pop(context);
+                      showToast(context, 'Group deleted');
+                    }
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                      value: 'poll',
+                      child: Text('Create poll 📊',
+                          style: TextStyle(color: textMain))),
+                  PopupMenuItem(
+                      value: 'announce',
+                      child: Text('Pin announcement',
+                          style: TextStyle(color: textMain))),
+                  PopupMenuItem(
+                      value: 'slow',
+                      child: Text('Slow mode',
+                          style: TextStyle(color: textMain))),
+                  PopupMenuItem(
+                      value: 'delete',
+                      child: Text('Delete group',
+                          style: TextStyle(color: Color(0xFFFF6B6B)))),
+                ],
+              ),
               IconButton(
                 icon: const Icon(CupertinoIcons.info_circle, color: textMain),
                 onPressed: () => Navigator.push(
@@ -318,6 +494,44 @@ class _GroupChatPageState extends State<GroupChatPage> {
             ],
           ),
           body: Column(children: [
+            if ((g['announcement'] ?? '').toString().isNotEmpty)
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                color: const Color(0xFF2A1B08),
+                child: Row(children: [
+                  const Icon(CupertinoIcons.speaker_2_fill,
+                      color: Color(0xFFFFD166), size: 17),
+                  const SizedBox(width: 9),
+                  Expanded(
+                      child: Text(g['announcement'].toString(),
+                          style: const TextStyle(
+                              color: textMain,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600))),
+                ]),
+              ),
+            if ((g['pinnedText'] ?? '').toString().isNotEmpty)
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                color: const Color(0xFF1C2340),
+                child: Row(children: [
+                  Icon(CupertinoIcons.pin_fill,
+                      color: accentColors.$1, size: 17),
+                  const SizedBox(width: 9),
+                  Expanded(
+                      child: Text('Pinned: ${g['pinnedText']}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: textMain,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600))),
+                ]),
+              ),
             Expanded(
               child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: groupRef
@@ -540,27 +754,13 @@ class GroupInfoPage extends StatelessWidget {
       db.collection('groups').doc(groupId);
 
   Future<void> _rename(BuildContext context, String current) async {
-    final c = TextEditingController(text: current);
-    final ok = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (_) => CupertinoAlertDialog(
-        title: const Text('Rename group'),
-        content: Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: CupertinoTextField(controller: c, placeholder: 'Group name'),
-        ),
-        actions: [
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Save')),
-        ],
-      ),
-    );
-    if (ok == true && c.text.trim().isNotEmpty) {
-      await groupRef.update({'name': c.text.trim()});
+    final t = await lumiTextDialog(context,
+        title: 'Rename group',
+        initial: current,
+        hint: 'Group name',
+        action: 'Save');
+    if (t != null && t.trim().isNotEmpty) {
+      await groupRef.update({'name': t.trim()});
     }
   }
 
