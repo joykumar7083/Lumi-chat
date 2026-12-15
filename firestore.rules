@@ -74,21 +74,41 @@ service cloud.firestore {
       allow create: if notBanned()
         && request.auth.uid in request.resource.data.participants
         && request.resource.data.participants.size() == 2;
+      // Participants compared order-insensitively: whoever created the
+      // chat first stored their own order, and exact list equality
+      // denied the other side (normal user could not message admin).
       allow update: if notBanned()
         && (request.auth.uid in resource.data.participants || isAdmin())
-        && request.resource.data.participants == resource.data.participants;
+        && request.resource.data.participants.size() == 2
+        && request.resource.data.participants
+             .hasAll(resource.data.participants);
       allow delete: if isAdmin();
 
       match /messages/{mid} {
-        function participants() {
+        function convData() {
           return get(/databases/$(database)/documents/conversations/$(cid))
-            .data.participants;
+            .data;
+        }
+        function participants() { return convData().participants; }
+        function partyIsAdmin(uid) {
+          return exists(/databases/$(database)/documents/users/$(uid))
+            && get(/databases/$(database)/documents/users/$(uid))
+                 .data.get('role', 'user') == 'admin';
+        }
+        function adminInvolved() {
+          return partyIsAdmin(participants()[0])
+              || partyIsAdmin(participants()[1]);
         }
         allow read: if notBanned()
           && (request.auth.uid in participants() || isAdmin());
+        // Message requests: sender may send while pending. Admin chats
+        // are always allowed (either side admin), even if a legacy doc
+        // is stuck on pending/declined.
         allow create: if notBanned()
           && request.auth.uid in participants()
-          && request.resource.data.senderId == request.auth.uid;
+          && request.resource.data.senderId == request.auth.uid
+          && (convData().get('requestStatus', 'accepted') != 'declined'
+              || adminInvolved());
         // Seen-tick updates only: text/sender/type/imageUrl can never
         // change (.get with default keeps old messages without the field
         // updatable for seen ticks).
