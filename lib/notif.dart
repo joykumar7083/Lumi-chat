@@ -31,7 +31,12 @@ void _onNotifResponse(NotificationResponse response) {
     return;
   }
   if (response.actionId == 'call_reject') {
+    cancelCallNotification();
     rejectCallFromNotification(data);
+    return;
+  }
+  if (response.actionId == 'call_accept') {
+    openIncomingCallFromPush(data, accept: true);
     return;
   }
   handleNotificationData(data);
@@ -61,6 +66,36 @@ Future<void> initLocalNotifs() async {
     onDidReceiveNotificationResponse: _onNotifResponse,
     onDidReceiveBackgroundNotificationResponse: _onBgNotifResponse,
   );
+  // Create channels up front so the call channel exists with MAX
+  // importance (heads-up + full-screen) before the first call arrives.
+  // Note: if a channel was already created on a phone with lower
+  // importance, Android keeps the old setting until app data is
+  // cleared or the user raises it in system settings.
+  try {
+    final android = localNotifs.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    await android?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        'lumi_calls',
+        'Calls',
+        description: 'Incoming audio call notifications',
+        importance: Importance.max,
+        playSound: true,
+        enableVibration: true,
+        audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+      ),
+    );
+    await android?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        'lumi_chat_messages',
+        'Messages',
+        description: 'Chat message notifications',
+        importance: Importance.high,
+        playSound: true,
+        enableVibration: true,
+      ),
+    );
+  } catch (_) {}
 }
 
 /// Messenger-style chat notification: sender avatar as large icon,
@@ -212,6 +247,17 @@ Future<void> handleNotificationAction(
 Future<void> setupNotifications() async {
   FirebaseMessaging.onBackgroundMessage(_bgHandler);
   await initLocalNotifs();
+  // App was terminated and user tapped a local notification (e.g. an
+  // incoming call): onDidReceiveNotificationResponse does not fire for
+  // the launch tap, so read the launch details explicitly.
+  try {
+    final launch = await localNotifs.getNotificationAppLaunchDetails();
+    final resp = launch?.notificationResponse;
+    if (launch?.didNotificationLaunchApp == true && resp != null) {
+      Future.delayed(
+          const Duration(seconds: 1), () => _onNotifResponse(resp));
+    }
+  } catch (_) {}
   FirebaseMessaging.onMessageOpenedApp.listen(
       (m) => handleNotificationData(m.data));
   FirebaseMessaging.instance.getInitialMessage().then((m) {
@@ -221,6 +267,17 @@ Future<void> setupNotifications() async {
     }
   });
   await FirebaseMessaging.instance.requestPermission();
+  try {
+    final android = localNotifs.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    await android?.requestNotificationsPermission();
+    // Android 14+: full-screen call screen needs this grant. Ask once;
+    // if denied, calls still arrive as heads-up notifications.
+    if (!prefBool('askedFullScreenIntent', def: false)) {
+      await setPref('askedFullScreenIntent', true);
+      await android?.requestFullScreenIntentPermission();
+    }
+  } catch (_) {}
   FirebaseMessaging.onMessage.listen((m) async {
     if (m.data['type'] == 'chat' || m.data['type'] == 'group') {
       await playNotifSound();
@@ -230,7 +287,11 @@ Future<void> setupNotifications() async {
       return;
     }
     if (m.data['type'] == 'call') {
-      // App is open: IncomingCallWatcher shows the call screen.
+      // App open: open the incoming screen directly from the push.
+      // (Previously this relied only on the Firestore watcher; if that
+      // listener was not mounted yet, nothing showed at all.)
+      final opened = await openIncomingCallFromPush(m.data);
+      if (!opened) await showCallNotification(m.data);
       return;
     }
     final n = m.notification;
@@ -255,4 +316,3 @@ Future<void> setupNotifications() async {
     );
   });
 }
-
