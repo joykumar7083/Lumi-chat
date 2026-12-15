@@ -9,6 +9,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   int tab = 0;
+  int _adminBadgeTick = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +45,10 @@ class _HomePageState extends State<HomePage> {
                 Expanded(
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() => tab = i),
+                    onTap: () => setState(() {
+                      tab = i;
+                      _adminBadgeTick++;
+                    }),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 9),
                       child: Column(
@@ -63,11 +67,7 @@ class _HomePageState extends State<HomePage> {
                                 right: -14,
                                 top: -7,
                                 child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                                  stream: db
-                                     .collection('conversations')
-                                     .where('participants',
-                                          arrayContains: me.uid)
-                                     .snapshots(),
+                                  stream: conversationsStream(me.uid),
                                   builder: (context, cs) {
                                     var total = 0;
                                     for (final d in cs.data?.docs ?? []) {
@@ -86,11 +86,7 @@ class _HomePageState extends State<HomePage> {
                                          .toInt();
                                     }
                                     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                                      stream: db
-                                         .collection('groups')
-                                         .where('members',
-                                              arrayContains: me.uid)
-                                         .snapshots(),
+                                      stream: groupsStream(me.uid),
                                       builder: (context, gs) {
                                         var gt = total;
                                         for (final d in gs.data?.docs ?? []) {
@@ -125,10 +121,7 @@ class _HomePageState extends State<HomePage> {
                                 right: -14,
                                 top: -7,
                                 child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                                  stream: db
-                                     .collection('friendRequests')
-                                     .where('toUid', isEqualTo: me.uid)
-                                     .snapshots(),
+                                  stream: friendRequestsStream(me.uid),
                                   builder: (context, rs) {
                                     final count = rs.data?.docs.length ?? 0;
                                     if (count <= 0) {
@@ -160,44 +153,7 @@ class _HomePageState extends State<HomePage> {
                               Positioned(
                                 right: -14,
                                 top: -7,
-                                child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                                  stream: db.collection('reports').snapshots(),
-                                  builder: (context, rs) {
-                                    final reports = (rs.data?.docs ?? [])
-                                        .where((d) =>
-                                            (d.data()['status'] ?? 'pending') ==
-                                            'pending')
-                                        .length;
-                                    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                                      stream: db
-                                          .collection('verifiedRequests')
-                                          .snapshots(),
-                                      builder: (context, vs) {
-                                        final ver = (vs.data?.docs ?? [])
-                                            .where((d) =>
-                                                (d.data()['status'] ??
-                                                        'pending') ==
-                                                    'pending')
-                                            .length;
-                                        return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                                          stream: db
-                                              .collection('appeals')
-                                              .snapshots(),
-                                          builder: (context, aps) {
-                                            final ap = (aps.data?.docs ?? [])
-                                                .where((d) =>
-                                                    (d.data()['status'] ??
-                                                            'pending') ==
-                                                        'pending')
-                                                .length;
-                                            return CountDot(
-                                                count: reports + ver + ap);
-                                          },
-                                        );
-                                      },
-                                    );
-                                  },
-                                ),
+                                child: _AdminCountDot(tick: _adminBadgeTick),
                               ),
                           ]),
                           const SizedBox(height: 3),
@@ -366,10 +322,7 @@ class _ChatListPageState extends State<ChatListPage> {
             },
           ),
           StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: db
-               .collection('groups')
-               .where('members', arrayContains: me.uid)
-               .snapshots(),
+            stream: groupsStream(me.uid),
             builder: (context, gsnap) {
               final gdocs = [...(gsnap.data?.docs ?? [])]..sort((a, b) {
                   final ta = a.data()['lastTime'] as Timestamp?;
@@ -457,10 +410,7 @@ class _ChatListPageState extends State<ChatListPage> {
           ),
           Expanded(
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: db
-                 .collection('conversations')
-                 .where('participants', arrayContains: me.uid)
-                 .snapshots(),
+              stream: conversationsStream(me.uid),
               builder: (context, snap) {
                 if (!snap.hasData) {
                   return const Center(
@@ -523,8 +473,8 @@ class _ChatListPageState extends State<ChatListPage> {
                     final isLocked =
                         List<String>.from(d['lockedBy'] ?? const [])
                            .contains(me.uid);
-                    return StreamBuilder<AppUser?>(
-                      stream: userStream(otherUid),
+                    return FutureBuilder<AppUser?>(
+                      future: cachedUser(otherUid),
                       builder: (context, usnap) {
                         final other = usnap.data;
                         if (other == null) {
@@ -734,3 +684,46 @@ class _ChatListPageState extends State<ChatListPage> {
   }
 }
 
+
+/// Admin tab badge: pending reports + verified requests + appeals via
+/// server-side count() -- no listeners, no full-collection reads.
+/// Refreshed whenever the user taps a tab (tick changes).
+class _AdminCountDot extends StatefulWidget {
+  final int tick;
+  const _AdminCountDot({required this.tick});
+  @override
+  State<_AdminCountDot> createState() => _AdminCountDotState();
+}
+
+class _AdminCountDotState extends State<_AdminCountDot> {
+  late Future<int> _future;
+
+  Future<int> _load() async {
+    final counts = await Future.wait([
+      countOf(db.collection('reports').where('status', isEqualTo: 'pending')),
+      countOf(db
+          .collection('verifiedRequests')
+          .where('status', isEqualTo: 'pending')),
+      countOf(db.collection('appeals').where('status', isEqualTo: 'pending')),
+    ]);
+    return counts.fold<int>(0, (a, b) => a + b);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  @override
+  void didUpdateWidget(_AdminCountDot old) {
+    super.didUpdateWidget(old);
+    if (old.tick != widget.tick) _future = _load();
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<int>(
+        future: _future,
+        builder: (context, snap) => CountDot(count: snap.data ?? 0),
+      );
+}
