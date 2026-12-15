@@ -10,6 +10,9 @@ Future<void> _bgHandler(RemoteMessage message) async {
   if (message.data['type'] == 'chat' || message.data['type'] == 'group') {
     await initLocalNotifs();
     await showChatNotification(message.data);
+  } else if (message.data['type'] == 'call') {
+    await initLocalNotifs();
+    await showCallNotification(message.data);
   }
 }
 
@@ -27,6 +30,10 @@ void _onNotifResponse(NotificationResponse response) {
     handleNotificationAction(data, response.actionId!, response.input);
     return;
   }
+  if (response.actionId == 'call_reject') {
+    rejectCallFromNotification(data);
+    return;
+  }
   handleNotificationData(data);
 }
 
@@ -41,6 +48,8 @@ Future<void> _onBgNotifResponse(NotificationResponse response) async {
     if (response.actionId == 'reply' || response.actionId == 'like') {
       await handleNotificationAction(
           data, response.actionId!, response.input);
+    } else if (response.actionId == 'call_reject') {
+      await rejectCallFromNotification(data);
     }
   } catch (_) {}
 }
@@ -215,6 +224,10 @@ Future<void> setupNotifications() async {
   FirebaseMessaging.onMessage.listen((m) async {
     if (m.data['type'] == 'chat' || m.data['type'] == 'group') {
       await showChatNotification(m.data);
+      return;
+    }
+    if (m.data['type'] == 'call') {
+      // App is open: IncomingCallWatcher shows the call screen.
       return;
     }
     final n = m.notification;
