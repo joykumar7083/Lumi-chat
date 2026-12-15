@@ -199,12 +199,7 @@ class NotificationBell extends StatelessWidget {
             right: 4,
             top: 4,
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: db
-                 .collection('notifications')
-                 .where('toUid', isEqualTo: me.uid)
-                 .where('read', isEqualTo: false)
-                 .limit(100)
-                 .snapshots(),
+              stream: notificationsStream(me.uid),
               builder: (context, snap) {
                 final unread = (snap.data?.docs ?? [])
                    .where((d) => d.data()['read'] != true)
@@ -214,7 +209,7 @@ class NotificationBell extends StatelessWidget {
                   padding:
                       const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                   decoration: BoxDecoration(
-                      color: const Color(0xFFEC4899),
+                      color: const Color(0xFFFF3B30),
                       borderRadius: BorderRadius.circular(10)),
                   child: Text(unread > 99 ? '99+' : '$unread',
                       style: const TextStyle(
@@ -425,7 +420,7 @@ class NotificationsPage extends StatelessWidget {
                           width: 9,
                           height: 9,
                           decoration: const BoxDecoration(
-                              color: Color(0xFFEC4899),
+                              color: Color(0xFFFF3B30),
                               shape: BoxShape.circle),
                         ),
                   onTap: () => _open(context, docs[i]),
