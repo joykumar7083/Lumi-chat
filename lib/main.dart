@@ -29,6 +29,7 @@ import 'package:gal/gal.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 part 'features.dart';
 part 'chat.dart';
@@ -54,8 +55,32 @@ part 'update_admin.dart';
 
 // Final rules: no admin bootstrap. New accounts are plain users;
 // only an existing admin can grant badges/roles from the Admin tab.
-const int appVersionCode = 17;
-const String appVersionName = '1.16.0';
+// Fallback only — real installed version is read at startup via
+// PackageInfo (see loadRealVersion). Update prompts compare against
+// the REAL versionCode, so a stale constant can never cause a
+// same-version update prompt.
+const int appVersionCode = 19;
+const String appVersionName = '1.18.0';
+int realVersionCode = appVersionCode;
+String realVersionName = appVersionName;
+
+Future<void> loadRealVersion() async {
+  try {
+    final info = await PackageInfo.fromPlatform();
+    var code = int.tryParse(info.buildNumber) ?? 0;
+    // Split-per-ABI builds encode abi*1000+code; normalize back.
+    if (code > 1000 && code % 1000 != 0) code = code % 1000;
+    if (code > 0) realVersionCode = code;
+    if (info.version.isNotEmpty) realVersionName = info.version;
+  } catch (_) {}
+}
+
+/// True only when config really is newer than the installed app.
+/// Same version (latest == installed) never prompts.
+bool updateAvailable(Map<String, dynamic> cfg) {
+  final latest = (cfg['latestVersionCode'] as num?)?.toInt() ?? 0;
+  return latest > realVersionCode && cfg['updatePublished'] != false;
+}
 
 /// Cloudflare Worker that receives raw image bytes and stores them in the
 /// R2 bucket `lumi-chat-media` (secret key stays server-side, never in app).
@@ -181,6 +206,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
   await loadAppPrefs();
+  await loadRealVersion();
   await setupNotifications();
   runApp(const LumiApp());
 }
@@ -319,6 +345,174 @@ Stream<AppUser?> userStream(String uid) => db
    .doc(uid)
    .snapshots()
    .map((d) => d.exists ? AppUser.fromDoc(d) : null);
+
+// ---------------------------------------------------------------------------
+// Shared Firestore streams (read optimisation)
+// Every StreamBuilder used to open its own listener, so the same query
+// (users/posts/stories/config/notifications...) was re-read once per
+// widget on screen -- 107 listeners, ~45K reads. These helpers keep ONE
+// underlying listener per query, replay the latest snapshot to late
+// subscribers, and tear the listener down when the last subscriber
+// leaves (recreated on the next subscribe). All queries are limited.
+// ---------------------------------------------------------------------------
+
+class _SharedStream<T> {
+  _SharedStream(this._source);
+  final Stream<T> Function() _source;
+  StreamController<T>? _bus;
+  StreamSubscription<T>? _sub;
+  int _refs = 0;
+  T? _last;
+  bool _hasLast = false;
+
+  Stream<T> get stream => Stream<T>.multi((out) {
+        _refs++;
+        if (_hasLast) out.add(_last as T);
+        _bus ??= StreamController<T>.broadcast();
+        if (_sub == null) {
+          late StreamSubscription<T> sub;
+          sub = _source().listen(
+            (v) {
+              _last = v;
+              _hasLast = true;
+              _bus?.add(v);
+            },
+            onError: (Object e, StackTrace st) {
+              // Drop the dead subscription so the next subscriber retries.
+              if (identical(_sub, sub)) _sub = null;
+              sub.cancel();
+              _bus?.addError(e, st);
+            },
+          );
+          _sub = sub;
+        }
+        final inner = _bus!.stream.listen(out.add, onError: out.addError);
+        out.onCancel = () {
+          inner.cancel();
+          _refs--;
+          if (_refs <= 0) {
+            _refs = 0;
+            final s = _sub;
+            _sub = null;
+            final b = _bus;
+            _bus = null;
+            s?.cancel();
+            b?.close();
+          }
+        };
+      });
+}
+
+typedef _QuerySnap = QuerySnapshot<Map<String, dynamic>>;
+typedef _DocSnap = DocumentSnapshot<Map<String, dynamic>>;
+
+final _usersShared =
+    _SharedStream<_QuerySnap>(() => db.collection('users').limit(200).snapshots());
+// Posts are only created in posts.dart and always carry createdAt
+// (serverTimestamp), so ordering by it cannot drop legacy docs and
+// limit(50) returns the newest 50 instead of an arbitrary 50.
+final _postsShared = _SharedStream<_QuerySnap>(() => db
+    .collection('posts')
+    .orderBy('createdAt', descending: true)
+    .limit(50)
+    .snapshots());
+// Stories likewise always carry createdAt; newest 100 covers all active.
+final _storiesShared = _SharedStream<_QuerySnap>(() => db
+    .collection('stories')
+    .orderBy('createdAt', descending: true)
+    .limit(100)
+    .snapshots());
+final _configShared =
+    _SharedStream<_DocSnap>(() => db.collection('config').doc('app').snapshots());
+final _notifShared = <String, _SharedStream<_QuerySnap>>{};
+final _mailShared = <String, _SharedStream<_QuerySnap>>{};
+final _convShared = <String, _SharedStream<_QuerySnap>>{};
+final _groupShared = <String, _SharedStream<_QuerySnap>>{};
+final _friendReqShared = <String, _SharedStream<_QuerySnap>>{};
+
+Stream<QuerySnapshot<Map<String, dynamic>>> usersStream() => _usersShared.stream;
+Stream<QuerySnapshot<Map<String, dynamic>>> postsStream() => _postsShared.stream;
+Stream<QuerySnapshot<Map<String, dynamic>>> storiesStream() => _storiesShared.stream;
+Stream<DocumentSnapshot<Map<String, dynamic>>> configStream() => _configShared.stream;
+
+// No orderBy on the where() queries below: that would need composite
+// indexes and could exclude docs missing the sort field. Limit only;
+// callers already sort/filter client-side.
+Stream<QuerySnapshot<Map<String, dynamic>>> notificationsStream(String uid) => (_notifShared[uid] ??=
+        _SharedStream<_QuerySnap>(() => db
+            .collection('notifications')
+            .where('toUid', isEqualTo: uid)
+            .limit(50)
+            .snapshots()))
+    .stream;
+Stream<QuerySnapshot<Map<String, dynamic>>> mailsStream(String uid) => (_mailShared[uid] ??=
+        _SharedStream<_QuerySnap>(() => db
+            .collection('mails')
+            .where('toUid', isEqualTo: uid)
+            .limit(50)
+            .snapshots()))
+    .stream;
+Stream<QuerySnapshot<Map<String, dynamic>>> conversationsStream(String uid) => (_convShared[uid] ??=
+        _SharedStream<_QuerySnap>(() => db
+            .collection('conversations')
+            .where('participants', arrayContains: uid)
+            .limit(50)
+            .snapshots()))
+    .stream;
+Stream<QuerySnapshot<Map<String, dynamic>>> groupsStream(String uid) => (_groupShared[uid] ??=
+        _SharedStream<_QuerySnap>(() => db
+            .collection('groups')
+            .where('members', arrayContains: uid)
+            .limit(50)
+            .snapshots()))
+    .stream;
+Stream<QuerySnapshot<Map<String, dynamic>>> friendRequestsStream(String uid) =>
+    (_friendReqShared[uid] ??= _SharedStream<_QuerySnap>(() => db
+            .collection('friendRequests')
+            .where('toUid', isEqualTo: uid)
+            .limit(100)
+            .snapshots()))
+        .stream;
+
+/// Server-side count (aggregation): billed per 1000 index entries,
+/// not per document, and opens no listener. Use for badge totals.
+Future<int> countOf(Query<Map<String, dynamic>> q) async {
+  try {
+    final snap = await q.count().get();
+    return snap.count ?? 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+// Profile cache: one get() per user per 5 minutes instead of a live
+// listener per avatar/row (every presence toggle used to re-read every
+// watched profile). In-flight requests are de-duplicated too.
+final _userCache = <String, (AppUser?, DateTime)>{};
+final _userInflight = <String, Future<AppUser?>>{};
+
+Future<AppUser?> cachedUser(String uid, {bool force = false}) {
+  if (uid.isEmpty) return Future.value(null);
+  final hit = _userCache[uid];
+  if (!force &&
+      hit != null &&
+      DateTime.now().difference(hit.$2) < const Duration(minutes: 5)) {
+    return Future.value(hit.$1);
+  }
+  return _userInflight[uid] ??= () async {
+    try {
+      final doc = await db.collection('users').doc(uid).get();
+      final user = doc.exists ? AppUser.fromDoc(doc) : null;
+      _userCache[uid] = (user, DateTime.now());
+      return user;
+    } catch (_) {
+      return hit?.$1;
+    } finally {
+      _userInflight.remove(uid);
+    }
+  }();
+}
+
 
 
 String convIdFor(String a, String b) {
@@ -950,6 +1144,9 @@ class AuthGate extends StatefulWidget {
 
 class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   String? _presenceUid;
+  bool? _lastPresenceOnline;
+  String? _lastPresenceUid;
+  DateTime? _lastPresenceWrite;
   bool _updateDismissed = false;
   bool _pinVerified = false;
   String? _hooksUid;
@@ -1035,6 +1232,21 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   Future<void> _presence(bool online) async {
     final u = auth.currentUser;
     if (u == null) return;
+    // Throttle: repeated same-state writes (resumed firing again, the
+    // login hook + lifecycle both saying "online") at most 1/minute.
+    // A genuine online<->offline change always writes immediately, so
+    // backgrounding never leaves a stale "Online" behind.
+    final now = DateTime.now();
+    if (_lastPresenceUid == u.uid &&
+        _lastPresenceOnline == online &&
+        _lastPresenceWrite != null &&
+        now.difference(_lastPresenceWrite!) <
+            const Duration(minutes: 1)) {
+      return;
+    }
+    _lastPresenceUid = u.uid;
+    _lastPresenceOnline = online;
+    _lastPresenceWrite = now;
     try {
       await db.collection('users').doc(u.uid).update({
        'online': online && prefBool('activityStatus'),
@@ -1046,7 +1258,14 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _presence(state == AppLifecycleState.resumed);
+    // Only on an actual foreground/background change: inactive->paused
+    //->hidden and repeated resumed events write nothing.
+    final online = state == AppLifecycleState.resumed;
+    if (online == _lastPresenceOnline &&
+        _lastPresenceUid == auth.currentUser?.uid) {
+      return;
+    }
+    _presence(online);
   }
 
   @override
@@ -1062,6 +1281,9 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
         if (user == null) {
           _hooksUid = null;
           _presenceUid = null;
+          _lastPresenceOnline = null;
+          _lastPresenceUid = null;
+          _lastPresenceWrite = null;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             navigatorKey.currentState?.popUntil((r) => r.isFirst);
           });
@@ -1089,7 +1311,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
             }
             if (me.banned) return BannedPage(me: me);
             return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-              stream: db.collection('config').doc('app').snapshots(),
+              stream: configStream(),
               builder: (context, cs) {
                 final cfg = cs.data?.data() ?? <String, dynamic>{};
                 WidgetsBinding.instance.addPostFrameCallback(
@@ -1111,10 +1333,17 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
                 final latest =
                     (cfg['latestVersionCode'] as num?)?.toInt() ?? 0;
                 final minV = (cfg['minVersionCode'] as num?)?.toInt() ?? 0;
-                if (latest > appVersionCode &&
-                    cfg['updatePublished'] != false) {
+                // Dismissed version is remembered: tapping Later for
+                // vN never prompts again for vN (only a newer one).
+                final dismissedFor =
+                    (appPrefs.value['updateDismissedFor'] as num?)?.toInt() ??
+                        0;
+                if (updateAvailable(cfg) &&
+                    (cfg['forceUpdate'] == true ||
+                        minV > realVersionCode ||
+                        latest > dismissedFor)) {
                   final forced =
-                      cfg['forceUpdate'] == true || minV > appVersionCode;
+                      cfg['forceUpdate'] == true || minV > realVersionCode;
                   return UpdatePage(
                     forced: forced,
                     message: (cfg['updateMessage'] ??
@@ -1123,7 +1352,10 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
                     url: (cfg['updateUrl'] ?? '').toString(),
                     onLater: forced
                         ? null
-                        : () => setState(() => _updateDismissed = true),
+                        : () {
+                            setPref('updateDismissedFor', latest);
+                            setState(() => _updateDismissed = true);
+                          },
                     dismissed: _updateDismissed,
                     child: IncomingCallWatcher(me: me, child: HomePage(me: me)),
                   );
