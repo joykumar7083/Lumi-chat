@@ -225,7 +225,11 @@ class AdminReportsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: db.collection('reports').snapshots(),
+      stream: db
+          .collection('reports')
+          .where('status', isEqualTo: 'pending')
+          .limit(50)
+          .snapshots(),
       builder: (context, snap) {
         final docs = (snap.data?.docs ?? [])
            .where((d) => d.data()['status'] == 'pending')
@@ -365,7 +369,7 @@ class AdminVerifiedSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: db.collection('verifiedRequests').snapshots(),
+      stream: db.collection('verifiedRequests').limit(50).snapshots(),
       builder: (context, snap) {
         final docs = snap.data?.docs ?? [];
         if (docs.isEmpty) return const SizedBox.shrink();
@@ -410,8 +414,8 @@ class AdminVerifiedSection extends StatelessWidget {
                      .doc(d.id)
                      .update({'badge': 'verified'});
                   await d.reference.delete();
-                  final uDoc = await db.collection('users').doc(d.id).get();
-                  if (uDoc.exists) {
+                  final uDoc = await cachedUser(d.id);
+                  if (uDoc != null) {
                     await createNotification(
                         from: me,
                         toUid: d.id,
@@ -458,6 +462,7 @@ class FollowRequestsSection extends StatelessWidget {
       stream: db
          .collection('followRequests')
          .where('toUid', isEqualTo: me.uid)
+         .limit(50)
          .snapshots(),
       builder: (context, snap) {
         final docs = snap.data?.docs ?? [];
@@ -733,7 +738,11 @@ class ChannelsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: db.collection('channels').snapshots(),
+      stream: db
+          .collection('channels')
+          .orderBy('lastTime', descending: true)
+          .limit(50)
+          .snapshots(),
       builder: (context, snap) {
         final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
             ((b.data()['lastTime'] as Timestamp?)?.millisecondsSinceEpoch ?? 0)
@@ -940,7 +949,7 @@ class _ChannelPageState extends State<ChannelPage> {
                 stream: ref
                    .collection('messages')
                    .orderBy('createdAt', descending: true)
-                   .limit(200)
+                   .limit(50)
                    .snapshots(),
                 builder: (context, ms) {
                   final docs = ms.data?.docs ?? [];
@@ -1362,7 +1371,7 @@ class ScheduledPostsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream:
-          db.collection('posts').where('uid', isEqualTo: me.uid).snapshots(),
+          db.collection('posts').where('uid', isEqualTo: me.uid).limit(50).snapshots(),
       builder: (context, snap) {
         final now = DateTime.now();
         final docs = (snap.data?.docs ?? []).where((d) {
@@ -1817,6 +1826,7 @@ class MessageRequestsEntry extends StatelessWidget {
       stream: db
          .collection('conversations')
          .where('participants', arrayContains: me.uid)
+         .limit(50)
          .snapshots(),
       builder: (context, snap) {
         final pending = (snap.data?.docs ?? []).where((d) {
@@ -1875,6 +1885,7 @@ class MessageRequestsPage extends StatelessWidget {
         stream: db
            .collection('conversations')
            .where('participants', arrayContains: me.uid)
+           .limit(50)
            .snapshots(),
         builder: (context, snap) {
           final docs = (snap.data?.docs ?? []).where((d) {
