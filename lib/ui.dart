@@ -385,13 +385,15 @@ class StatCard extends StatelessWidget {
   final IconData icon;
   final Color color;
   final VoidCallback? onTap;
+  final int badgeCount;
   const StatCard(
       {super.key,
       required this.label,
       required this.value,
       required this.icon,
       required this.color,
-      this.onTap});
+      this.onTap,
+      this.badgeCount = 0});
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
@@ -427,6 +429,8 @@ class StatCard extends StatelessWidget {
               child: Icon(icon, color: color, size: 20),
             ),
             const Spacer(),
+            CountDot(count: badgeCount),
+            if (badgeCount > 0) const SizedBox(width: 6),
             if (onTap != null)
               const Icon(CupertinoIcons.chevron_right,
                   color: textDim, size: 16),
@@ -456,7 +460,7 @@ class CountDot extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
       decoration: BoxDecoration(
-          color: const Color(0xFFEC4899),
+          color: const Color(0xFFFF3B30),
           borderRadius: BorderRadius.circular(12)),
       child: Text(count > 99 ? '99+' : '$count',
           style: const TextStyle(
@@ -519,6 +523,54 @@ class SettingsCountDot extends StatelessWidget {
       },
     );
   }
+}
+
+/// Trailing red dot for a specific settings row: counts only unread
+/// notifications whose type matches [types] (substring match), so the
+/// dot path Profile tab -> Settings -> this row can be followed.
+/// Reuses the shared notifications stream (no extra listener/read).
+class SettingsRowDot extends StatelessWidget {
+  final String uid;
+  final List<String> types;
+  const SettingsRowDot({super.key, required this.uid, required this.types});
+  @override
+  Widget build(BuildContext context) =>
+      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: notificationsStream(uid),
+        builder: (context, snap) {
+          final n = (snap.data?.docs ?? []).where((d) {
+            if (d.data()['read'] == true) return false;
+            final t = (d.data()['type'] ?? '').toString().toLowerCase();
+            return types.any(t.contains);
+          }).length;
+          return Row(mainAxisSize: MainAxisSize.min, children: [
+            CountDot(count: n),
+            if (n > 0) const SizedBox(width: 8),
+            const Icon(CupertinoIcons.chevron_right,
+                color: textDim, size: 17),
+          ]);
+        },
+      );
+}
+
+/// Trailing red dot on the About row when an app update is available.
+class UpdateRowDot extends StatelessWidget {
+  const UpdateRowDot({super.key});
+  @override
+  Widget build(BuildContext context) =>
+      StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: configStream(),
+        builder: (context, snap) {
+          final n =
+              updateAvailable(snap.data?.data() ?? const {}) ? 1 : 0;
+          return Row(mainAxisSize: MainAxisSize.min, children: [
+            CountDot(count: n),
+            if (n > 0) const SizedBox(width: 8),
+            const Icon(CupertinoIcons.chevron_right,
+                color: textDim, size: 17),
+          ]);
+        },
+      );
 }
 
 /// Premium settings/action row.
