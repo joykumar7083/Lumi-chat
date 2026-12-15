@@ -28,6 +28,7 @@ Future<void> backfillProfile(AppUser me) async {
     put('songTitle', '');
     put('songUrl', '');
     put('isPrivate', false);
+    put('followerListVisibility', 'everyone');
     put('profileViews', 0);
     put('showBadgeName', false);
     put('shadowMuted', false);
@@ -1611,10 +1612,28 @@ Future<void> downloadMedia(BuildContext context, String url,
 
 final ValueNotifier<Set<String>> blockedMeUids =
     ValueNotifier<Set<String>>(<String>{});
+
+/// Users I blocked.
+final ValueNotifier<Set<String>> iBlockedUids =
+    ValueNotifier<Set<String>>(<String>{});
+
+/// Either-direction block set; presence (online/last seen/typing) is
+/// hidden for anyone in here. Listen to this to rebuild presence UI.
+final ValueNotifier<Set<String>> blockedEitherUids =
+    ValueNotifier<Set<String>>(<String>{});
 StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _blockedMeSub;
+StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _iBlockedSub;
+
+void _syncBlockedEither() {
+  blockedEitherUids.value = {...blockedMeUids.value, ...iBlockedUids.value};
+}
 
 void watchBlockedMe(String uid) {
   _blockedMeSub?.cancel();
+  _iBlockedSub?.cancel();
+  blockedMeUids.value = <String>{};
+  iBlockedUids.value = <String>{};
+  _syncBlockedEither();
   _blockedMeSub = db
       .collection('blockedUsers')
       .where('blockedUid', isEqualTo: uid)
@@ -1623,10 +1642,26 @@ void watchBlockedMe(String uid) {
     blockedMeUids.value = {
       for (final d in snap.docs) (d.data()['blockerUid'] ?? '').toString()
     }..remove('');
+    _syncBlockedEither();
+  }, onError: (_) {});
+  _iBlockedSub = db
+      .collection('blockedUsers')
+      .where('blockerUid', isEqualTo: uid)
+      .snapshots()
+      .listen((snap) {
+    iBlockedUids.value = {
+      for (final d in snap.docs) (d.data()['blockedUid'] ?? '').toString()
+    }..remove('');
+    _syncBlockedEither();
   }, onError: (_) {});
 }
 
 bool hiddenFromMe(String uid) => blockedMeUids.value.contains(uid);
+
+/// True when a block exists in either direction: hide online status,
+/// last seen and typing indicator for this user everywhere.
+bool presenceHiddenFromMe(String uid) =>
+    blockedEitherUids.value.contains(uid);
 
 class AccountNotFoundPage extends StatelessWidget {
   const AccountNotFoundPage({super.key});
