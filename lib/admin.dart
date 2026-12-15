@@ -87,7 +87,7 @@ class _AdminPageState extends State<AdminPage> {
 
   Widget _countCard(BuildContext context, String label, IconData icon,
       Color color, Query<Map<String, dynamic>> query,
-      {VoidCallback? onTap}) {
+      {VoidCallback? onTap, bool badge = false}) {
     return FutureBuilder<int>(
       future: _counts.putIfAbsent(label, () => countOf(query)),
       builder: (context, snap) => StatCard(
@@ -95,7 +95,8 @@ class _AdminPageState extends State<AdminPage> {
           value: snap.hasData ? fmtCount(snap.data!) : '…',
           icon: icon,
           color: color,
-          onTap: onTap),
+          onTap: onTap,
+          badgeCount: badge ? (snap.data ?? 0) : 0),
     );
   }
 
@@ -199,14 +200,22 @@ class _AdminPageState extends State<AdminPage> {
                   db
                       .collection('reports')
                       .where('status', isEqualTo: 'pending'),
+                  badge: true,
                   onTap: () => go(AdminQueuesPage(me: me, tab: 0))),
               _countCard(context, 'Verified pending',
                   CupertinoIcons.checkmark_seal_fill,
-                  const Color(0xFF38BDF8), db.collection('verifiedRequests'),
+                  const Color(0xFF38BDF8),
+                  db
+                      .collection('verifiedRequests')
+                      .where('status', isEqualTo: 'pending'),
+                  badge: true,
                   onTap: () => go(AdminQueuesPage(me: me, tab: 1))),
               _countCard(context, 'Ban appeals',
                   CupertinoIcons.hand_raised_fill, const Color(0xFFF5C542),
-                  db.collection('appeals'),
+                  db
+                      .collection('appeals')
+                      .where('status', isEqualTo: 'pending'),
+                  badge: true,
                   onTap: () => go(AdminQueuesPage(me: me, tab: 2))),
               _countCard(
                   context,
@@ -240,7 +249,19 @@ class _AdminPageState extends State<AdminPage> {
                   title: 'Review queues',
                   subtitle: 'Reports, verified requests, ban appeals',
                   color: const Color(0xFFFF6B6B),
-                  onTap: () => go(AdminQueuesPage(me: me))),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    _AdminCountDot(tick: _counts.length),
+                    const SizedBox(width: 8),
+                    const Icon(CupertinoIcons.chevron_right,
+                        color: textDim, size: 17),
+                  ]),
+                  onTap: () async {
+                    await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => AdminQueuesPage(me: me)));
+                    if (mounted) setState(_counts.clear);
+                  }),
               MenuRow(
                   icon: CupertinoIcons.cloud_fill,
                   title: 'Cloudflare storage',
@@ -1690,6 +1711,13 @@ class AdminQueuesPage extends StatefulWidget {
 
 class _AdminQueuesPageState extends State<AdminQueuesPage> {
   late int tab = widget.tab;
+  late final List<Future<int>> _queueCounts = [
+    countOf(db.collection('reports').where('status', isEqualTo: 'pending')),
+    countOf(db
+        .collection('verifiedRequests')
+        .where('status', isEqualTo: 'pending')),
+    countOf(db.collection('appeals').where('status', isEqualTo: 'pending')),
+  ];
   @override
   Widget build(BuildContext context) {
     const tabs = ['Reports', 'Verified', 'Appeals'];
@@ -1727,10 +1755,18 @@ class _AdminQueuesPageState extends State<AdminQueuesPage> {
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(color: const Color(0xFF2A3260)),
                       ),
-                      child: Text(tabs[i],
-                          style: TextStyle(
-                              color: tab == i ? Colors.white : textDim,
-                              fontWeight: FontWeight.w700)),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text(tabs[i],
+                            style: TextStyle(
+                                color: tab == i ? Colors.white : textDim,
+                                fontWeight: FontWeight.w700)),
+                        const SizedBox(width: 7),
+                        FutureBuilder<int>(
+                          future: _queueCounts[i],
+                          builder: (context, snap) =>
+                              CountDot(count: snap.data ?? 0),
+                        ),
+                      ]),
                     ),
                   ),
                 ),
