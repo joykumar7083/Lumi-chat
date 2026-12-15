@@ -26,6 +26,8 @@ import 'package:video_player/video_player.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:gal/gal.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:device_info_plus/device_info_plus.dart';
 
 part 'features.dart';
 part 'chat.dart';
@@ -41,6 +43,7 @@ part 'ui.dart';
 part 'admin.dart';
 part 'settings.dart';
 part 'plus.dart';
+part 'devices.dart';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -48,8 +51,8 @@ part 'plus.dart';
 
 // Final rules: no admin bootstrap. New accounts are plain users;
 // only an existing admin can grant badges/roles from the Admin tab.
-const int appVersionCode = 11;
-const String appVersionName = '1.10.0';
+const int appVersionCode = 12;
+const String appVersionName = '1.11.0';
 
 /// Cloudflare Worker that receives raw image bytes and stores them in the
 /// R2 bucket `lumi-chat-media` (secret key stays server-side, never in app).
@@ -824,16 +827,51 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   String? _presenceUid;
   bool _updateDismissed = false;
   bool _pinVerified = false;
-  bool _sessionHooksDone = false;
+  String? _hooksUid;
+  String? _sessionReadyUid;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _sessionSub;
+
+  /// Live remote-logout watch: if this device's session is revoked
+  /// from another device, sign out immediately.
+  void _watchSession(String uid) {
+    _sessionSub?.cancel();
+    _sessionReadyUid = null;
+    () async {
+      final deviceId = await lumiDeviceId();
+      if (!mounted || auth.currentUser?.uid != uid) return;
+      _sessionSub = db
+          .collection('users')
+          .doc(uid)
+          .collection('sessions')
+          .doc(deviceId)
+          .snapshots()
+          .listen((snap) {
+        if (snap.data()?['revoked'] == true &&
+            _sessionReadyUid == uid &&
+            auth.currentUser?.uid == uid) {
+          auth.signOut();
+        }
+      });
+    }();
+  }
 
   Future<void> _sessionHooks(AppUser me, Map<String, dynamic> cfg) async {
-    if (_sessionHooksDone) return;
-    _sessionHooksDone = true;
+    if (_hooksUid == me.uid) return;
+    _hooksUid = me.uid;
+    // Device session + login alert; remotely logged out -> sign out.
+    final fresh = justSignedInFresh;
+    justSignedInFresh = false;
+    final ok = await registerSession(me, freshLogin: fresh);
+    if (!ok) {
+      await auth.signOut();
+      return;
+    }
+    _sessionReadyUid = me.uid;
     // Login activity (once per app session).
     try {
       await db.collection('loginActivity').add({
        'uid': me.uid,
-       'device': 'Android device',
+       'device': await lumiDeviceModel(),
        'at': FieldValue.serverTimestamp(),
       });
     } catch (_) {}
@@ -864,6 +902,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _sessionSub?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -895,12 +934,16 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
               body: Center(child: CircularProgressIndicator(color: purple)));
         }
         final user = snap.data;
-        if (user == null) return const LoginPage();
+        if (user == null) {
+          _hooksUid = null;
+          return const LoginPage();
+        }
         if (_presenceUid != user.uid) {
           _presenceUid = user.uid;
           _presence(true);
           saveFcmToken(user.uid);
           watchBlockedMe(user.uid);
+          _watchSession(user.uid);
         }
         return StreamBuilder<AppUser?>(
           stream: userStream(user.uid),
@@ -992,6 +1035,7 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
       return;
     }
     setState(() => busy = true);
+    justSignedInFresh = true;
     try {
       final taken = await db
          .collection('users')
@@ -1461,6 +1505,7 @@ class _LoginPageState extends State<LoginPage> {
 
   bool signup = false;
   bool busy = false;
+  bool saveDevice = false;
   final nameC = TextEditingController();
   final userC = TextEditingController();
   final emailC = TextEditingController();
@@ -1521,6 +1566,7 @@ class _LoginPageState extends State<LoginPage> {
           }
         }
         rememberAccountEmail(email);
+        if (saveDevice) await saveAccountOnDevice(email, pass);
         if (!existing.exists) {
           await db.collection('users').doc(cred.user!.uid).set({
          'name': name,
@@ -1541,12 +1587,15 @@ class _LoginPageState extends State<LoginPage> {
       } else {
         await auth.signInWithEmailAndPassword(email: email, password: pass);
         rememberAccountEmail(email);
+        if (saveDevice) await saveAccountOnDevice(email, pass);
       }
     } on FirebaseAuthException catch (e) {
+      justSignedInFresh = false;
       if (mounted) {
         showToast(context, e.message ?? 'Login failed', error: true);
       }
     } catch (e) {
+      justSignedInFresh = false;
       if (mounted) showToast(context, e.toString(), error: true);
     } finally {
       if (mounted) setState(() => busy = false);
@@ -1716,6 +1765,28 @@ class _LoginPageState extends State<LoginPage> {
                           ),
                         ),
                       ),
+                      const SizedBox(height: 14),
+                      GestureDetector(
+                        onTap: () =>
+                            setState(() => saveDevice = !saveDevice),
+                        behavior: HitTestBehavior.opaque,
+                        child: Row(children: [
+                          Icon(
+                              saveDevice
+                                  ? CupertinoIcons.checkmark_square_fill
+                                  : CupertinoIcons.square,
+                              color: saveDevice ? purple : textDim,
+                              size: 22),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                                'Save this device - switch accounts '
+                                'without a password',
+                                style: TextStyle(
+                                    color: textDim, fontSize: 13)),
+                          ),
+                        ]),
+                      ),
                       const SizedBox(height: 22),
                       GradientButton(
                           label: signup ? 'Create account' : 'Log in',
@@ -1725,6 +1796,102 @@ class _LoginPageState extends State<LoginPage> {
                   ),
                 ),
               ),
+              if (!signup)
+                FutureBuilder<List<SavedAccount>>(
+                  future: savedAccounts(),
+                  builder: (context, snap) {
+                    final accounts = snap.data ?? [];
+                    if (accounts.isEmpty) return const SizedBox.shrink();
+                    return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const SizedBox(height: 26),
+                          const Text('Saved on this device',
+                              style: TextStyle(
+                                  color: textMain,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800)),
+                          const SizedBox(height: 12),
+                          for (final a in accounts)
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              decoration: BoxDecoration(
+                                  color: card,
+                                  borderRadius: BorderRadius.circular(18),
+                                  border: Border.all(
+                                      color: const Color(0xFF232B4D))),
+                              child: ListTile(
+                                leading: CircleAvatar(
+                                  backgroundColor: card2,
+                                  backgroundImage: a.photoUrl.isNotEmpty
+                                      ? NetworkImage(a.photoUrl)
+                                      : null,
+                                  child: a.photoUrl.isEmpty
+                                      ? const Icon(
+                                          CupertinoIcons.person_fill,
+                                          color: purple)
+                                      : null,
+                                ),
+                                title: Text(
+                                    a.name.isNotEmpty ? a.name : a.email,
+                                    style:
+                                        const TextStyle(color: textMain)),
+                                subtitle: Text(
+                                    a.username.isNotEmpty
+                                        ? '@${a.username}'
+                                        : a.email,
+                                    style:
+                                        const TextStyle(color: textDim)),
+                                trailing: IconButton(
+                                  icon: const Icon(
+                                      CupertinoIcons.trash_fill,
+                                      color: textDim,
+                                      size: 19),
+                                  tooltip: 'Remove saved account',
+                                  onPressed: () async {
+                                    final ok = await lumiConfirm(
+                                        context,
+                                        'Remove saved account?',
+                                        '${a.email} will need its '
+                                            'password next time.',
+                                        action: 'Remove',
+                                        destructive: true);
+                                    if (ok) {
+                                      await removeSavedAccount(a.email);
+                                      if (mounted) setState(() {});
+                                    }
+                                  },
+                                ),
+                                onTap: busy
+                                    ? null
+                                    : () async {
+                                        setState(() => busy = true);
+                                        justSignedInFresh = true;
+                                        try {
+                                          await auth
+                                              .signInWithEmailAndPassword(
+                                                  email: a.email,
+                                                  password: a.password);
+                                        } catch (e) {
+                                          justSignedInFresh = false;
+                                          if (mounted) {
+                                            showToast(
+                                                context,
+                                                'Saved login failed - '
+                                                'password may have changed',
+                                                error: true);
+                                          }
+                                        } finally {
+                                          if (mounted) {
+                                            setState(() => busy = false);
+                                          }
+                                        }
+                                      },
+                              ),
+                            ),
+                        ]);
+                  },
+                ),
               const SizedBox(height: 22),
               Center(
                 child: GestureDetector(
