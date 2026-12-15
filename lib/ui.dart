@@ -69,6 +69,7 @@ Future<T?> lumiDialog<T>(BuildContext context,
     List<Widget> actions = const []}) {
   return showGeneralDialog<T>(
     context: context,
+    useRootNavigator: true,
     barrierDismissible: true,
     barrierLabel: title,
     barrierColor: Colors.black.withValues(alpha: 0.62),
@@ -131,7 +132,7 @@ Future<T?> lumiDialog<T>(BuildContext context,
                               fontWeight: FontWeight.w900)),
                     ),
                   ]),
-                  if (subtitle != null && subtitle.isNotEmpty) ...[
+                  if (subtitle != null && subtitle.isNotEmpty)...[
                     const SizedBox(height: 8),
                     Text(subtitle,
                         style: const TextStyle(
@@ -139,10 +140,10 @@ Future<T?> lumiDialog<T>(BuildContext context,
                   ],
                   const SizedBox(height: 16),
                   child,
-                  if (actions.isNotEmpty) ...[
+                  if (actions.isNotEmpty)...[
                     const SizedBox(height: 20),
                     Row(children: [
-                      for (var i = 0; i < actions.length; i++) ...[
+                      for (var i = 0; i < actions.length; i++)...[
                         if (i > 0) const SizedBox(width: 10),
                         Expanded(child: actions[i]),
                       ],
@@ -190,7 +191,7 @@ Widget lumiActionBtn(String label, VoidCallback onTap,
                 color: (destructive
                         ? const Color(0xFFFF6B6B)
                         : accentColors.$1)
-                    .withValues(alpha: 0.35),
+                   .withValues(alpha: 0.35),
                 blurRadius: 16,
                 offset: const Offset(0, 6)),
           ],
@@ -443,6 +444,27 @@ class StatCard extends StatelessWidget {
   }
 }
 
+/// Small pink count badge used for unread indicators everywhere.
+class CountDot extends StatelessWidget {
+  final int count;
+  const CountDot({super.key, required this.count});
+  @override
+  Widget build(BuildContext context) {
+    if (count <= 0) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+      decoration: BoxDecoration(
+          color: const Color(0xFFEC4899),
+          borderRadius: BorderRadius.circular(12)),
+      child: Text(count > 99 ? '99+' : '$count',
+          style: const TextStyle(
+              color: Colors.white,
+              fontSize: 10.5,
+              fontWeight: FontWeight.w800)),
+    );
+  }
+}
+
 /// Premium settings/action row.
 class MenuRow extends StatelessWidget {
   final IconData icon;
@@ -451,6 +473,7 @@ class MenuRow extends StatelessWidget {
   final Color color;
   final Widget? trailing;
   final VoidCallback? onTap;
+  final int badgeCount;
   const MenuRow(
       {super.key,
       required this.icon,
@@ -458,7 +481,8 @@ class MenuRow extends StatelessWidget {
       this.subtitle,
       this.color = purple,
       this.trailing,
-      this.onTap});
+      this.onTap,
+      this.badgeCount = 0});
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
@@ -496,6 +520,10 @@ class MenuRow extends StatelessWidget {
                             color: textDim, fontSize: 12.5, height: 1.35)),
                 ]),
           ),
+          if (badgeCount > 0) ...[
+            CountDot(count: badgeCount),
+            const SizedBox(width: 8),
+          ],
           trailing ??
               (onTap != null
                   ? const Icon(CupertinoIcons.chevron_right,
