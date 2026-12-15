@@ -61,10 +61,14 @@ async function notify(request, env) {
           data.title = String(title || 'Lumi Chat').slice(0, 80);
           data.body = String(body || '').slice(0, 300);
           const isChat = data.type === 'chat' || data.type === 'group';
-          // Chat/group: DATA-ONLY high-priority message so the app can
-          // build a Messenger-style notification (avatar + Like/Reply).
+          const isCall = data.type === 'call';
+          // Chat/group/call: DATA-ONLY high-priority message so the app
+          // can build rich notifications (avatar + Like/Reply, or the
+          // incoming-call screen with Accept/Reject). Calls expire fast.
           // Other events keep a system notification payload as fallback.
-          return isChat
+          return isCall
+            ? { token, data, android: { priority: 'high', ttl: '60s' } }
+            : isChat
             ? { token, data, android: { priority: 'high', ttl: '3600s' } }
             : {
                 token,
