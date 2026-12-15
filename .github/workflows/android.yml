@@ -149,7 +149,12 @@ jobs:
           # wins); for a not-yet-applied plugin it fires on apply.
           root_kts = 'android/build.gradle.kts'
           root_groovy = 'android/build.gradle'
+          # Marker identifies OUR block: the Flutter template root gradle
+          # already has its own subprojects{} blocks (build-dir redirect,
+          # evaluationDependsOn, clean task) which must be left alone.
+          # Build #83 failed asserting total subprojects count == 1.
           override_kts = """
+          // LUMI_COMPILE_SDK_OVERRIDE
           subprojects {
               pluginManager.withPlugin("com.android.library") {
                   extensions.findByType(com.android.build.api.dsl.LibraryExtension::class.java)?.compileSdk = 35
@@ -163,6 +168,7 @@ jobs:
           # set the new-DSL compileSdk property when present, and fall back
           # to the legacy compileSdkVersion method on older AGP.
           override_groovy = """
+          // LUMI_COMPILE_SDK_OVERRIDE
           subprojects { project ->
               project.pluginManager.withPlugin('com.android.library') {
                   def androidExt = project.extensions.findByName('android')
@@ -186,20 +192,27 @@ jobs:
               }
           }
           """
-          OVERRIDE_MARKERS = ('compileSdk = 35', 'compileSdkVersion 35',
+          OVERRIDE_MARKERS = ('LUMI_COMPILE_SDK_OVERRIDE',
+                              'compileSdk = 35', 'compileSdkVersion 35',
                               'compileSdkVersion(35)', 'LibraryExtension',
                               'AppExtension', 'ApplicationExtension',
                               'androidExt')
           def strip_old_override(text):
-              # Remove any previous compileSdk subprojects block (deprecated
-              # types, afterEvaluate new-DSL, or legacy Groovy) by brace
-              # matching, so migration never appends a duplicate and no
-              # stale afterEvaluate/deprecated block survives to fail again.
+              # Remove ONLY our previous compileSdk override block(s):
+              # marked blocks, plus unmarked old variants (deprecated
+              # types, afterEvaluate new-DSL, legacy Groovy) identified
+              # by OVERRIDE_MARKERS inside the block. Scan EVERY
+              # subprojects block: the Flutter template's own blocks
+              # (build-dir redirect / evaluationDependsOn) come first
+              # and must be preserved, not stop the scan (build #83).
+              pos = 0
               while True:
-                  m = re.search(r'\nsubprojects\s*(\{[^}]*->)?\s*\{', text)
+                  m = re.search(r'(?m)^[ \t]*subprojects\s*(\{[^\n}]*->)?\s*\{',
+                                text[pos:])
                   if not m:
                       return text
-                  brace = text.index('{', m.start() + len('\nsubprojects'))
+                  start = pos + m.start()
+                  brace = text.index('{', start + len('subprojects'))
                   depth = 0
                   i = brace
                   while i < len(text):
@@ -210,11 +223,17 @@ jobs:
                           if depth == 0:
                               break
                       i += 1
-                  block = text[m.start():i + 1]
-                  if any(marker in block for marker in OVERRIDE_MARKERS):
-                      text = text[:m.start()] + text[i + 1:]
+                  block = text[start:i + 1]
+                  # Marker comment sits on the line above our block.
+                  mm = re.search(r'(?m)^[ \t]*// LUMI_COMPILE_SDK_OVERRIDE[^\n]*\n',
+                                 text[:start])
+                  marked = bool(mm) and text[mm.end():start].strip() == ''
+                  if marked or any(marker in block for marker in OVERRIDE_MARKERS):
+                      cut = mm.start() if marked else start
+                      text = text[:cut] + text[i + 1:]
+                      pos = cut
                   else:
-                      return text
+                      pos = i + 1
           if os.path.exists(root_kts):
               rs = strip_old_override(open(root_kts).read())
               rs = rs.rstrip() + '\n' + override_kts
@@ -226,8 +245,8 @@ jobs:
               assert 'com.android.build.api.dsl.ApplicationExtension' in rs, 'root kts ApplicationExtension override missing'
               assert 'com.android.build.gradle.LibraryExtension' not in rs, 'deprecated LibraryExtension still present'
               assert 'com.android.build.gradle.AppExtension' not in rs, 'deprecated AppExtension still present'
-              assert 'afterEvaluate' not in rs, 'afterEvaluate still present (build #82 failure)'
-              assert rs.count('subprojects {') == 1, 'duplicate subprojects blocks in root kts'
+              assert 'afterEvaluate' not in rs.split('// LUMI_COMPILE_SDK_OVERRIDE', 1)[1], 'afterEvaluate in override block (build #82 failure)'
+              assert rs.count('// LUMI_COMPILE_SDK_OVERRIDE') == 1, 'expected exactly one marked override block in root kts'
               assert 'compileSdk = 35' in rs, 'root kts compileSdk override missing'
           elif os.path.exists(root_groovy):
               rs = strip_old_override(open(root_groovy).read())
@@ -237,8 +256,8 @@ jobs:
               assert "pluginManager.withPlugin('com.android.library')" in rs, 'root groovy library withPlugin hook missing'
               assert "pluginManager.withPlugin('com.android.application')" in rs, 'root groovy application withPlugin hook missing'
               assert 'androidExt.compileSdk = 35' in rs, 'root groovy compileSdk override missing'
-              assert 'afterEvaluate' not in rs, 'afterEvaluate still present in root groovy (build #82 failure)'
-              assert rs.count('subprojects {') == 1, 'duplicate subprojects blocks in root groovy'
+              assert 'afterEvaluate' not in rs.split('// LUMI_COMPILE_SDK_OVERRIDE', 1)[1], 'afterEvaluate in groovy override block (build #82 failure)'
+              assert rs.count('// LUMI_COMPILE_SDK_OVERRIDE') == 1, 'expected exactly one marked override block in root groovy'
           else:
               sys.exit('root build.gradle(.kts) not found')
           # Suppress unsupported-compileSdk warnings as errors on older AGP.
