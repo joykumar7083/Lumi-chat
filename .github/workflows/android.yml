@@ -297,6 +297,8 @@ jobs:
                        'android.permission.MODIFY_AUDIO_SETTINGS',
                        'android.permission.WAKE_LOCK',
                        'android.permission.POST_NOTIFICATIONS',
+                       'android.permission.VIBRATE',
+                       'android.permission.USE_FULL_SCREEN_INTENT',
                        'android.permission.REQUEST_INSTALL_PACKAGES']:
               if perm not in ms:
                   ms = ms.replace('<application',
@@ -309,6 +311,19 @@ jobs:
                        '    </application>')
               assert '</application>' in ms, 'manifest has no </application>'
               ms = ms.replace('</application>', ucrop, 1)
+          # Incoming calls must show over the lock screen.
+          if 'showWhenLocked' not in ms:
+              ms = re.sub(r'(android:name="\.MainActivity")',
+                          r'\1\n            android:showWhenLocked="true"'
+                          r'\n            android:turnScreenOn="true"',
+                          ms, count=1)
+          if 'default_notification_channel_id' not in ms:
+              meta = ('        <meta-data\n'
+                      '            android:name="com.google.firebase.messaging.default_notification_channel_id"\n'
+                      '            android:value="lumi_chat_messages"/>\n'
+                      '    </application>')
+              assert '</application>' in ms, 'manifest has no </application>'
+              ms = ms.replace('</application>', meta, 1)
           open(manifest, 'w').write(ms)
           ms = open(manifest).read()
           assert 'RECORD_AUDIO' in ms, 'manifest RECORD_AUDIO patch missing'
@@ -316,6 +331,8 @@ jobs:
           assert 'WAKE_LOCK' in ms, 'manifest WAKE_LOCK patch missing'
           assert 'POST_NOTIFICATIONS' in ms, 'manifest POST_NOTIFICATIONS patch missing'
           assert 'REQUEST_INSTALL_PACKAGES' in ms, 'manifest REQUEST_INSTALL_PACKAGES patch missing'
+          assert 'USE_FULL_SCREEN_INTENT' in ms, 'manifest USE_FULL_SCREEN_INTENT patch missing'
+          assert 'showWhenLocked' in ms, 'manifest showWhenLocked patch missing'
           assert 'com.yalantis.ucrop.UCropActivity' in ms, 'manifest UCropActivity patch missing'
           print('gradle patch OK')
           PY
