@@ -813,7 +813,7 @@ class MessageBubble extends StatelessWidget {
   });
 
   Future<void> _actions(BuildContext context) async {
-    final mine = data['senderId'] == me.uid;
+    final mine = data['senderId'] == me.uid || data['senderUid'] == me.uid || data['fromUid'] == me.uid;
     final deleted = data['deleted'] == true;
     await showModalBottomSheet<void>(
       context: context,
@@ -991,7 +991,7 @@ class MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final mine = data['senderId'] == me.uid;
+    final mine = data['senderId'] == me.uid || data['senderUid'] == me.uid || data['fromUid'] == me.uid;
     final deleted = data['deleted'] == true;
     if (data['type'] == 'call' && !deleted) {
       final callStatus = (data['callStatus'] ?? '').toString();
@@ -1499,7 +1499,7 @@ class ForwardPage extends StatelessWidget {
                           final ref =
                               db.collection('conversations').doc(cid);
                           await ref.set({
-                           'participants': [me.uid, id],
+                           'participants': sortedPair(me.uid, id),
                            'lastMessage': _preview(),
                            'lastTime': FieldValue.serverTimestamp(),
                            'unread.$id': FieldValue.increment(1),
