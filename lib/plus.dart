@@ -1193,12 +1193,7 @@ class MailUnreadBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: db
-          .collection('mails')
-          .where('toUid', isEqualTo: me.uid)
-          .where('read', isEqualTo: false)
-          .limit(50)
-          .snapshots(),
+      stream: mailsStream(me.uid),
       builder: (context, snap) {
         final n = (snap.data?.docs ?? [])
             .where((d) =>
@@ -1213,7 +1208,7 @@ class MailUnreadBadge extends StatelessWidget {
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(
-              color: const Color(0xFFEC4899),
+              color: const Color(0xFFFF3B30),
               borderRadius: BorderRadius.circular(12)),
           child: Text('$n',
               style: const TextStyle(
