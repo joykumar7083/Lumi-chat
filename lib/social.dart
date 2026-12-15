@@ -29,6 +29,26 @@ Future<void> createNotification({
   String commentId = '',
 }) async {
   if (toUid.isEmpty || toUid == from.uid) return;
+  // Respect receiver notification settings + muted/restricted lists.
+  try {
+    final ru = await db.collection('users').doc(toUid).get();
+    final settings =
+        (ru.data()?['settings'] as Map?) ?? const <String, dynamic>{};
+    final cat = type.contains('friend') || type.contains('follow')
+        ? 'notify_friend'
+        : type.contains('story')
+            ? 'notify_story'
+            : type.contains('call')
+                ? 'notify_call'
+                : type.contains('chat') || type.contains('message')
+                    ? 'notify_chat'
+                    : 'notify_social';
+    if (settings[cat] == false) return;
+    final muted = List<String>.from(settings['mutedUsers'] ?? const []);
+    final restricted =
+        List<String>.from(settings['restrictedUsers'] ?? const []);
+    if (muted.contains(from.uid) || restricted.contains(from.uid)) return;
+  } catch (_) {}
   try {
     await db.collection('notifications').add({
       'toUid': toUid,
