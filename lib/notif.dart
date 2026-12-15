@@ -8,12 +8,52 @@ Future<void> _bgHandler(RemoteMessage message) async {
   // Chat/group pushes are data-only (see worker.js): build the rich
   // Messenger-style notification here, with avatar + Like/Reply actions.
   if (message.data['type'] == 'chat' || message.data['type'] == 'group') {
+    // Phone received it (app closed/background): delivered ack first,
+    // so sender sees 2 ticks even before the app is opened.
+    await ackDelivered(message.data);
     await initLocalNotifs();
     await showChatNotification(message.data);
   } else if (message.data['type'] == 'call') {
     await initLocalNotifs();
     await showCallNotification(message.data);
   }
+}
+
+/// Delivered ack: receiver phone got the push. One batch write
+/// (message + parent last-message fields for chat-list ticks).
+/// No read needed; arrayUnion is idempotent.
+Future<void> ackDelivered(Map<String, dynamic> data) async {
+  try {
+    final meUid = auth.currentUser?.uid;
+    final messageId = (data['messageId'] ?? '').toString();
+    final senderUid = (data['senderUid'] ?? '').toString();
+    if (meUid == null || messageId.isEmpty || senderUid == meUid) return;
+    final batch = db.batch();
+    if (data['type'] == 'group') {
+      final gid = (data['groupId'] ?? '').toString();
+      if (gid.isEmpty) return;
+      final gRef = db.collection('groups').doc(gid);
+      batch.update(gRef.collection('groupMessages').doc(messageId), {
+        'deliveredTo': FieldValue.arrayUnion([meUid]),
+        'deliveredAt': FieldValue.serverTimestamp(),
+      });
+      batch.update(gRef, {
+        'lastDeliveredTo': FieldValue.arrayUnion([meUid]),
+      });
+    } else {
+      final convId = (data['convId'] ?? '').toString();
+      if (convId.isEmpty) return;
+      final cRef = db.collection('conversations').doc(convId);
+      batch.update(cRef.collection('messages').doc(messageId), {
+        'deliveredTo': FieldValue.arrayUnion([meUid]),
+        'deliveredAt': FieldValue.serverTimestamp(),
+      });
+      batch.update(cRef, {
+        'lastDeliveredTo': FieldValue.arrayUnion([meUid]),
+      });
+    }
+    await batch.commit();
+  } catch (_) {}
 }
 
 /// Tap / action handling for local notifications (foreground isolate).
@@ -197,6 +237,7 @@ Future<void> handleNotificationAction(
        'audioUrl': '',
        'durationSec': 0,
        'seenBy': [meUid],
+       'deliveredTo': [meUid],
        'createdAt': FieldValue.serverTimestamp(),
       });
       final g = await gRef.get();
@@ -225,6 +266,7 @@ Future<void> handleNotificationAction(
        'audioUrl': '',
        'durationSec': 0,
        'seenBy': [meUid],
+       'deliveredTo': [meUid],
        'createdAt': FieldValue.serverTimestamp(),
       });
       await convRef.set({
@@ -280,6 +322,7 @@ Future<void> setupNotifications() async {
   } catch (_) {}
   FirebaseMessaging.onMessage.listen((m) async {
     if (m.data['type'] == 'chat' || m.data['type'] == 'group') {
+      ackDelivered(m.data);
       await playNotifSound();
       await playReceivedSound();
       vibratePattern();
