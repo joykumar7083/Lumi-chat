@@ -574,12 +574,17 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: CupertinoIcons.list_bullet,
                   title: 'Login activity',
                   subtitle: 'Recent logins on this account',
+                  trailing: SettingsRowDot(
+                      uid: me.uid, types: const ['login_alert']),
                   onTap: () => _go(LoginActivityPage(me: me))),
               MenuRow(
                   icon: CupertinoIcons.device_phone_portrait,
                   title: 'Devices',
                   subtitle: 'Signed-in devices, remote logout',
                   color: const Color(0xFF2DD4BF),
+                  trailing: SettingsRowDot(
+                      uid: me.uid,
+                      types: const ['login_alert', 'device']),
                   onTap: () => _go(DevicesPage(me: me))),
               MenuRow(
                   icon: CupertinoIcons.person_crop_circle_badge_plus,
@@ -699,6 +704,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   title: 'Get verified',
                   subtitle: 'Apply for the verified badge',
                   color: const Color(0xFF38BDF8),
+                  trailing: SettingsRowDot(
+                      uid: me.uid,
+                      types: const ['verified', 'appeal', 'ban']),
                   onTap: () => requestVerified(context, me)),
               MenuRow(
                   icon: CupertinoIcons.arrow_2_circlepath,
@@ -708,6 +716,9 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: CupertinoIcons.lock_shield_fill,
                   title: 'Change password',
                   color: const Color(0xFFF5C542),
+                  trailing: SettingsRowDot(
+                      uid: me.uid,
+                      types: const ['password', 'security']),
                   onTap: () => changePasswordFlow(context, me)),
               MenuRow(
                   icon: CupertinoIcons.mail,
@@ -757,6 +768,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: CupertinoIcons.info_circle_fill,
                   title: 'About Lumi Chat',
                   subtitle: 'Version $realVersionName ($realVersionCode)',
+                  trailing: const UpdateRowDot(),
                   onTap: () => _go(const AboutPage())),
             ]),
           ),
@@ -1405,11 +1417,16 @@ Future<void> sendDueScheduledMessages(AppUser me) async {
        'audioUrl': '',
        'durationSec': 0,
        'seenBy': [me.uid],
+       'deliveredTo': [me.uid],
        'createdAt': FieldValue.serverTimestamp(),
       });
       await convRef.set({
        'participants': sortedPair(me.uid, toUid),
        'lastMessage': text,
+       'lastSenderId': me.uid,
+       'lastMessageId': msg.id,
+       'lastDeliveredTo': [me.uid],
+       'lastSeenBy': [me.uid],
        'lastTime': FieldValue.serverTimestamp(),
        'unread': {toUid: FieldValue.increment(1), me.uid: 0},
       }, SetOptions(merge: true));
