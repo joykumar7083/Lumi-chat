@@ -10,6 +10,10 @@ part of 'main.dart';
 
 
 Future<void> createPostFlow(BuildContext context, AppUser me) async {
+  if (me.postingLimited) {
+    showToast(context, 'Posting is limited on your account', error: true);
+    return;
+  }
   if (!await featureEnabled('flagPosts')) {
     if (context.mounted) {
       showToast(context, 'Posts are turned off by admin', error: true);
@@ -45,14 +49,14 @@ Future<void> createPostFlow(BuildContext context, AppUser me) async {
                 maxLines: 3,
                 style: const TextStyle(color: textMain),
                 decoration: inputDeco(
-                    'Write a caption... #hashtag @mention',
+                   'Write a caption... #hashtag @mention',
                     CupertinoIcons.text_quote)),
             const SizedBox(height: 12),
             TextField(
                 controller: collabC,
                 style: const TextStyle(color: textMain),
                 decoration: inputDeco(
-                    'Collab co-author username (optional)',
+                   'Collab co-author username (optional)',
                     CupertinoIcons.person_2)),
             const SizedBox(height: 12),
             Row(children: [
@@ -61,7 +65,7 @@ Future<void> createPostFlow(BuildContext context, AppUser me) async {
                     controller: musicTitleC,
                     style: const TextStyle(color: textMain),
                     decoration: inputDeco(
-                        'Reel music title', CupertinoIcons.music_note_2)),
+                       'Reel music title', CupertinoIcons.music_note_2)),
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -140,17 +144,17 @@ Future<void> createPostFlow(BuildContext context, AppUser me) async {
             Row(children: [
               Expanded(
                   child: GradientButton(
-                      label: '📷 Photo',
+                      label: ' Photo',
                       onTap: () => Navigator.pop(ctx, 'photo'))),
               const SizedBox(width: 10),
               Expanded(
                   child: GradientButton(
-                      label: '🖼️ Carousel',
+                      label: ' Carousel',
                       onTap: () => Navigator.pop(ctx, 'carousel'))),
             ]),
             const SizedBox(height: 10),
             GradientButton(
-                label: '🎬 Video / Reel',
+                label: ' Video / Reel',
                 onTap: () => Navigator.pop(ctx, 'video')),
           ]),
         ),
@@ -171,7 +175,7 @@ Future<void> createPostFlow(BuildContext context, AppUser me) async {
       paths.add(picked.path);
     } else if (choice == 'carousel') {
       final picked = await ImagePicker()
-          .pickMultiImage(imageQuality: 92, maxWidth: 2048, limit: 10);
+         .pickMultiImage(imageQuality: 92, maxWidth: 2048, limit: 10);
       if (picked.isEmpty) return;
       // Multi-pick skips per-image crop (uCrop is single-image); filter
       // still applies at render time.
@@ -198,11 +202,11 @@ Future<void> createPostFlow(BuildContext context, AppUser me) async {
       if (tags.isNotEmpty) 'Tags: ${tags.map((t) => '#$t').join(' ')}',
       if (filter != 'Normal') 'Filter: $filter',
       if (collabC.text.trim().isNotEmpty)
-        'Collab invite: @${collabC.text.trim().replaceFirst('@', '')}',
+       'Collab invite: @${collabC.text.trim().replaceFirst('@', '')}',
       if (musicTitleC.text.trim().isNotEmpty)
-        'Music: ${musicTitleC.text.trim()}',
+       'Music: ${musicTitleC.text.trim()}',
       if (scheduledAt != null)
-        'Scheduled: ${scheduledAt!.day}/${scheduledAt!.month}/${scheduledAt!.year} ${scheduledAt!.hour}:${scheduledAt!.minute.toString().padLeft(2, '0')}',
+       'Scheduled: ${scheduledAt!.day}/${scheduledAt!.month}/${scheduledAt!.year} ${scheduledAt!.hour}:${scheduledAt!.minute.toString().padLeft(2, '0')}',
     ];
     final confirmedCaption = await Navigator.push<String>(
       context,
@@ -248,10 +252,10 @@ Future<void> createPostFlow(BuildContext context, AppUser me) async {
         collabC.text.trim().replaceFirst('@', '').toLowerCase();
     if (collabName.isNotEmpty) {
       final snap = await db
-          .collection('users')
-          .where('username', isEqualTo: collabName)
-          .limit(1)
-          .get();
+         .collection('users')
+         .where('username', isEqualTo: collabName)
+         .limit(1)
+         .get();
       if (snap.docs.isNotEmpty && snap.docs.first.id != me.uid) {
         collabUid = snap.docs.first.id;
         collabUsername = collabName;
@@ -261,41 +265,42 @@ Future<void> createPostFlow(BuildContext context, AppUser me) async {
       }
     }
     final ref = await db.collection('posts').add({
-      'uid': me.uid,
-      'name': me.name,
-      'username': me.username,
-      'photoUrl': me.photoUrl,
-      'badge': me.badge,
-      'isPrivateOwner': me.isPrivate,
-      'type': isVideo
+     'uid': me.uid,
+     'name': me.name,
+     'username': me.username,
+     'photoUrl': me.photoUrl,
+     'badge': me.badge,
+     'isPrivateOwner': me.isPrivate,
+     'type': isVideo
           ? 'video'
           : urls.length > 1
               ? 'carousel'
               : 'image',
-      'mediaUrl': urls.first,
-      'mediaUrls': urls,
-      'caption': confirmedCaption,
-      'tags': parseHashtags(confirmedCaption),
-      'filter': filter,
-      'musicTitle': musicTitleC.text.trim(),
-      'musicUrl': musicUrlC.text.trim(),
-      'collabUid': collabUid,
-      'collabUsername': collabUsername,
-      'collabStatus': collabUid.isEmpty ? '' : 'pending',
-      'scheduledAt':
+     'mediaUrl': urls.first,
+     'mediaUrls': urls,
+     'caption': confirmedCaption,
+     'tags': parseHashtags(confirmedCaption),
+     'filter': filter,
+     'musicTitle': musicTitleC.text.trim(),
+     'musicUrl': musicUrlC.text.trim(),
+     'collabUid': collabUid,
+     'collabUsername': collabUsername,
+     'collabStatus': collabUid.isEmpty ? '' : 'pending',
+     'scheduledAt':
           scheduledAt == null ? null : Timestamp.fromDate(scheduledAt!),
-      'likes': <String>[],
-      'commentsCount': 0,
-      'archived': false,
-      'hideLikes': false,
-      'createdAt': FieldValue.serverTimestamp(),
+     'likes': <String>[],
+     'commentsCount': 0,
+     'archived': false,
+     'shadowHidden': me.shadowMuted,
+     'hideLikes': false,
+     'createdAt': FieldValue.serverTimestamp(),
     });
     if (collabUid.isNotEmpty) {
       await createNotification(
         from: me,
         toUid: collabUid,
         type: 'collab_invite',
-        text: '${me.name} invited you to collab on a post 🤝',
+        text: '${me.name} invited you to collab on a post ',
         targetId: ref.id,
         postId: ref.id,
       );
@@ -304,8 +309,8 @@ Future<void> createPostFlow(BuildContext context, AppUser me) async {
       showToast(
           context,
           scheduledAt != null
-              ? 'Post scheduled 🕐'
-              : 'Post published 🎉');
+              ? 'Post scheduled '
+              : 'Post published ');
     }
   } catch (e) {
     if (context.mounted) showToast(context, friendlyError(e), error: true);
@@ -349,9 +354,9 @@ class FeedPage extends StatelessWidget {
         Expanded(
           child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: db
-                .collection('follows')
-                .where('followerUid', isEqualTo: me.uid)
-                .snapshots(),
+               .collection('follows')
+               .where('followerUid', isEqualTo: me.uid)
+               .snapshots(),
             builder: (context, folSnap) {
               final followingIds = <String>{
                 for (final d in folSnap.data?.docs ?? [])
@@ -374,19 +379,22 @@ class FeedPage extends StatelessWidget {
                 ]);
               }
               final docs = snap.data!.docs
-                  .where((d) =>
+                 .where((d) =>
+                      !hiddenFromMe((d.data()['uid'] ?? '').toString()) &&
+                      !(d.data()['shadowHidden'] == true &&
+                          d.data()['uid'] != me.uid && !me.isAdmin) &&
                       d.data()['archived'] != true &&
                       !isScheduledFuture(d.data()) &&
                       !(d.data()['isPrivateOwner'] == true &&
                           d.data()['uid'] != me.uid &&
                           !me.isAdmin &&
                           !followingIds.contains(d.data()['uid'])))
-                  .toList()
-                ..sort((a, b) =>
+                 .toList()
+               ..sort((a, b) =>
                   ((b.data()['createdAt'] as Timestamp?)
                               ?.millisecondsSinceEpoch ??
                           0)
-                      .compareTo((a.data()['createdAt'] as Timestamp?)
+                     .compareTo((a.data()['createdAt'] as Timestamp?)
                               ?.millisecondsSinceEpoch ??
                           0));
               if (docs.isEmpty) {
@@ -421,9 +429,9 @@ class ActiveNowRow extends StatelessWidget {
       stream: db.collection('users').where('online', isEqualTo: true).snapshots(),
       builder: (context, snap) {
         final users = (snap.data?.docs ?? [])
-            .map(AppUser.fromDoc)
-            .where((u) => u.uid != auth.currentUser?.uid && !u.banned)
-            .toList();
+           .map(AppUser.fromDoc)
+           .where((u) => u.uid != auth.currentUser?.uid && !u.banned && !hiddenFromMe(u.uid))
+           .toList();
         if (users.isEmpty) return const SizedBox.shrink();
         return SizedBox(
           height: 76,
@@ -476,7 +484,7 @@ class _PostCardState extends State<PostCard> {
     if (d['uid'] != widget.me.uid && !_viewed.contains(widget.doc.id)) {
       _viewed.add(widget.doc.id);
       widget.doc.reference
-          .update({'views': FieldValue.increment(1)}).catchError((_) {});
+         .update({'views': FieldValue.increment(1)}).catchError((_) {});
     }
   }
 
@@ -485,7 +493,7 @@ class _PostCardState extends State<PostCard> {
     final liked = likes.contains(widget.me.uid);
     try {
       await widget.doc.reference.update({
-        'likes': liked
+       'likes': liked
             ? FieldValue.arrayRemove([widget.me.uid])
             : FieldValue.arrayUnion([widget.me.uid])
       });
@@ -527,7 +535,7 @@ class _PostCardState extends State<PostCard> {
           leading: Avatar(user: owner, size: 44),
           title: NameWithBadge(user: owner, fontSize: 15.5),
           subtitle: Text(
-              '@${owner.username}${d['collabStatus'] == 'accepted' && (d['collabUsername'] ?? '').toString().isNotEmpty ? ' & @${d['collabUsername']}' : ''} • ${relativeTime(d['createdAt'] as Timestamp?)}',
+             '@${owner.username}${d['collabStatus'] == 'accepted' && (d['collabUsername'] ?? '').toString().isNotEmpty ? ' & @${d['collabUsername']}' : ''} • ${relativeTime(d['createdAt'] as Timestamp?)}',
               style: const TextStyle(color: textDim, fontSize: 12)),
           trailing: PopupMenuButton<String>(
                   icon: const Icon(Icons.more_horiz, color: textDim),
@@ -541,7 +549,7 @@ class _PostCardState extends State<PostCard> {
                           action: 'Save');
                       if (t != null) {
                         await widget.doc.reference
-                            .update({'caption': t.trim()});
+                           .update({'caption': t.trim()});
                         if (context.mounted) {
                           showToast(context, 'Caption updated');
                         }
@@ -549,7 +557,7 @@ class _PostCardState extends State<PostCard> {
                     } else if (v == 'archive') {
                       final arch = d['archived'] == true;
                       await widget.doc.reference
-                          .update({'archived': !arch});
+                         .update({'archived': !arch});
                       if (context.mounted) {
                         showToast(context,
                             arch ? 'Post unarchived' : 'Post archived');
@@ -557,7 +565,12 @@ class _PostCardState extends State<PostCard> {
                     } else if (v == 'hideLikes') {
                       final hide = d['hideLikes'] == true;
                       await widget.doc.reference
-                          .update({'hideLikes': !hide});
+                         .update({'hideLikes': !hide});
+                    } else if (v == 'download') {
+                      final url = (d['mediaUrl'] ?? d['imageUrl'] ?? '')
+                          .toString();
+                      await downloadMedia(context, url,
+                          kind: d['type'] == 'video' ? 'video' : 'image');
                     } else if (v == 'report') {
                       await reportContent(context, me,
                           type: 'post',
@@ -567,13 +580,13 @@ class _PostCardState extends State<PostCard> {
                           preview: (d['caption'] ?? '').toString());
                     } else if (v == 'delete') {
                       final ok = await confirmDialog(context, 'Delete post?',
-                          'This post will be removed for everyone.',
+                         'This post will be removed for everyone.',
                           action: 'Delete', destructive: true);
                       if (ok) await widget.doc.reference.delete();
                     }
                   },
                   itemBuilder: (_) => [
-                    if (d['uid'] == me.uid) ...[
+                    if (d['uid'] == me.uid)...[
                       const PopupMenuItem(
                           value: 'edit',
                           child: Text('Edit caption',
@@ -593,6 +606,10 @@ class _PostCardState extends State<PostCard> {
                                   : 'Hide like count',
                               style: const TextStyle(color: textMain))),
                     ],
+                    const PopupMenuItem(
+                        value: 'download',
+                        child: Text('Download media',
+                            style: TextStyle(color: textMain))),
                     if (d['uid'] != me.uid)
                       const PopupMenuItem(
                           value: 'report',
@@ -747,20 +764,20 @@ class _PostCardState extends State<PostCard> {
                   context,
                   MaterialPageRoute(
                       builder: (_) => ForwardPage(me: me, data: {
-                            'type': isVideo ? 'text' : 'image',
-                            'imageUrl':
+                           'type': isVideo ? 'text' : 'image',
+                           'imageUrl':
                                 isVideo ? '' : (d['mediaUrl'] ?? ''),
-                            'text': isVideo
-                                ? '🎬 Reel: ${d['mediaUrl']}'
+                           'text': isVideo
+                                ? ' Reel: ${d['mediaUrl']}'
                                 : (d['caption'] ?? '').toString(),
                           }))),
             ),
             const Spacer(),
             StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
               stream: db
-                  .collection('saves')
-                  .doc('${me.uid}_${widget.doc.id}')
-                  .snapshots(),
+                 .collection('saves')
+                 .doc('${me.uid}_${widget.doc.id}')
+                 .snapshots(),
               builder: (context, ss) {
                 final saved = ss.data?.exists ?? false;
                 return IconButton(
@@ -772,15 +789,15 @@ class _PostCardState extends State<PostCard> {
                       size: 25),
                   onPressed: () async {
                     final ref = db
-                        .collection('saves')
-                        .doc('${me.uid}_${widget.doc.id}');
+                       .collection('saves')
+                       .doc('${me.uid}_${widget.doc.id}');
                     if (saved) {
                       await ref.delete();
                     } else {
                       await ref.set({
-                        'uid': me.uid,
-                        'postId': widget.doc.id,
-                        'createdAt': FieldValue.serverTimestamp(),
+                       'uid': me.uid,
+                       'postId': widget.doc.id,
+                       'createdAt': FieldValue.serverTimestamp(),
                       });
                       if (context.mounted) {
                         showToast(context, 'Saved to your collection');
@@ -803,7 +820,7 @@ class _PostCardState extends State<PostCard> {
                         : '${likes.length} likes',
                     style: const TextStyle(
                         color: textMain, fontWeight: FontWeight.w800)),
-                if ((d['caption'] ?? '').toString().isNotEmpty) ...[
+                if ((d['caption'] ?? '').toString().isNotEmpty)...[
                   const SizedBox(height: 4),
                   captionRich(context, me, owner.username,
                       d['caption'].toString()),
@@ -816,7 +833,7 @@ class _PostCardState extends State<PostCard> {
                           builder: (_) =>
                               CommentsPage(me: me, postDoc: widget.doc))),
                   child: Text(
-                      'View all ${(d['commentsCount'] as num?)?.toInt() ?? 0} comments',
+                     'View all ${(d['commentsCount'] as num?)?.toInt() ?? 0} comments',
                       style: const TextStyle(color: textDim, fontSize: 13)),
                 ),
               ]),
@@ -904,7 +921,7 @@ class _CommentsPageState extends State<CommentsPage> {
     if (hit.isNotEmpty) {
       if (mounted) {
         showToast(context,
-            'Comment blocked: contains a banned word (${hit.first})',
+           'Comment blocked: contains a banned word (${hit.first})',
             error: true);
       }
       return;
@@ -913,19 +930,19 @@ class _CommentsPageState extends State<CommentsPage> {
     final parent = replyTo;
     setState(() => replyTo = null);
     final ref = await widget.postDoc.reference.collection('comments').add({
-      'uid': widget.me.uid,
-      'name': widget.me.name,
-      'username': widget.me.username,
-      'photoUrl': widget.me.photoUrl,
-      'badge': widget.me.badge,
-      'text': text,
-      'parentId': parent?.id ?? '',
-      'parentUid': parent?.data()['uid'] ?? '',
-      'likes': <String>[],
-      'createdAt': FieldValue.serverTimestamp(),
+     'uid': widget.me.uid,
+     'name': widget.me.name,
+     'username': widget.me.username,
+     'photoUrl': widget.me.photoUrl,
+     'badge': widget.me.badge,
+     'text': text,
+     'parentId': parent?.id ?? '',
+     'parentUid': parent?.data()['uid'] ?? '',
+     'likes': <String>[],
+     'createdAt': FieldValue.serverTimestamp(),
     });
     await widget.postDoc.reference
-        .update({'commentsCount': FieldValue.increment(1)});
+       .update({'commentsCount': FieldValue.increment(1)});
     final ownerUid = (widget.postDoc.data()['uid'] ?? '').toString();
     // Notify parent comment owner (reply) and post owner.
     final notified = <String>{};
@@ -996,7 +1013,7 @@ class _CommentsPageState extends State<CommentsPage> {
                     fontSize: 12,
                     fontWeight: FontWeight.w700)),
           ),
-          if (likes.isNotEmpty) ...[
+          if (likes.isNotEmpty)...[
             const SizedBox(width: 14),
             Text('${likes.length} likes',
                 style: const TextStyle(color: textDim, fontSize: 11.5)),
@@ -1010,7 +1027,7 @@ class _CommentsPageState extends State<CommentsPage> {
                 size: 19),
             onPressed: () async {
               await doc.reference.update({
-                'likes': liked
+               'likes': liked
                     ? FieldValue.arrayRemove([widget.me.uid])
                     : FieldValue.arrayUnion([widget.me.uid])
               });
@@ -1034,14 +1051,14 @@ class _CommentsPageState extends State<CommentsPage> {
               if (v == 'delete') {
                 await doc.reference.delete();
                 await widget.postDoc.reference
-                    .update({'commentsCount': FieldValue.increment(-1)});
+                   .update({'commentsCount': FieldValue.increment(-1)});
               } else if (v == 'report') {
                 await reportContent(context, widget.me,
                     type: 'comment',
                     targetId: doc.id,
                     targetUid: d['uid'].toString(),
                     targetPath:
-                        'posts/${widget.postDoc.id}/comments/${doc.id}',
+                       'posts/${widget.postDoc.id}/comments/${doc.id}',
                     preview: (d['text'] ?? '').toString());
               }
             },
@@ -1078,20 +1095,20 @@ class _CommentsPageState extends State<CommentsPage> {
               widget.postDoc.reference.collection('comments').snapshots(),
           builder: (context, snap) {
             final filterWords = prefStringList('commentFilter')
-                .map((w) => w.toLowerCase())
-                .toList();
+               .map((w) => w.toLowerCase())
+               .toList();
             final all = [...(snap.data?.docs ?? [])]
-                .where((d) => !filterWords.any((w) =>
+               .where((d) => !filterWords.any((w) =>
                     (d.data()['text'] ?? '')
-                        .toString()
-                        .toLowerCase()
-                        .contains(w)))
-                .toList()
-              ..sort((a, b) =>
+                       .toString()
+                       .toLowerCase()
+                       .contains(w)))
+               .toList()
+             ..sort((a, b) =>
                 ((a.data()['createdAt'] as Timestamp?)
                             ?.millisecondsSinceEpoch ??
                         0)
-                    .compareTo((b.data()['createdAt'] as Timestamp?)
+                   .compareTo((b.data()['createdAt'] as Timestamp?)
                             ?.millisecondsSinceEpoch ??
                         0));
             if (all.isEmpty) {
@@ -1101,8 +1118,8 @@ class _CommentsPageState extends State<CommentsPage> {
                   subtitle: 'Be the first to comment.');
             }
             final top = all
-                .where((d) => (d.data()['parentId'] ?? '').toString().isEmpty)
-                .toList();
+               .where((d) => (d.data()['parentId'] ?? '').toString().isEmpty)
+               .toList();
             final repliesOf = <String,
                 List<QueryDocumentSnapshot<Map<String, dynamic>>>>{};
             for (final d in all) {
@@ -1140,7 +1157,7 @@ class _CommentsPageState extends State<CommentsPage> {
             const SizedBox(width: 9),
             Expanded(
               child: Text(
-                  'Replying to @${replyTo!.data()['username'] ?? ''}: ${(replyTo!.data()['text'] ?? '').toString()}',
+                 'Replying to @${replyTo!.data()['username'] ?? ''}: ${(replyTo!.data()['text'] ?? '').toString()}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: textDim, fontSize: 13)),
@@ -1243,13 +1260,13 @@ class _ExplorePageState extends State<ExplorePage> {
                   stream: db.collection('users').snapshots(),
                   builder: (context, snap) {
                     final users = (snap.data?.docs ?? [])
-                        .map(AppUser.fromDoc)
-                        .where((u) =>
+                       .map(AppUser.fromDoc)
+                       .where((u) =>
                             u.uid != me.uid &&
                             !u.banned &&
                             (u.name.toLowerCase().contains(query) ||
                                 u.username.toLowerCase().contains(query)))
-                        .toList();
+                       .toList();
                     if (users.isEmpty) {
                       return const EmptyState(
                           icon: CupertinoIcons.search,
@@ -1302,13 +1319,13 @@ class SuggestedUsers extends StatelessWidget {
       stream: db.collection('users').snapshots(),
       builder: (context, snap) {
         var users = (snap.data?.docs ?? [])
-            .map(AppUser.fromDoc)
-            .where((u) => u.uid != me.uid && !u.banned)
-            .toList()
-          ..sort((a, b) {
+           .map(AppUser.fromDoc)
+           .where((u) => u.uid != me.uid && !u.banned && !hiddenFromMe(u.uid))
+           .toList()
+         ..sort((a, b) {
             if (a.online != b.online) return a.online ? -1 : 1;
             return (b.lastSeen?.millisecondsSinceEpoch ?? 0)
-                .compareTo(a.lastSeen?.millisecondsSinceEpoch ?? 0);
+               .compareTo(a.lastSeen?.millisecondsSinceEpoch ?? 0);
           });
         users = users.take(12).toList();
         if (users.isEmpty) return const SizedBox.shrink();
@@ -1392,22 +1409,22 @@ class PostGrid extends StatelessWidget {
         var docs = [...(snap.data?.docs ?? [])];
         if (hashtag != null) {
           docs = docs
-              .where((d) =>
+             .where((d) =>
                   List<String>.from(d.data()['tags'] ?? const [])
-                      .contains(hashtag) &&
+                     .contains(hashtag) &&
                   d.data()['archived'] != true &&
                   !isScheduledFuture(d.data()) &&
                   !(d.data()['isPrivateOwner'] == true &&
                       d.data()['uid'] != me.uid &&
                       !me.isAdmin))
-              .toList();
+             .toList();
         } else if (uid != null) {
           docs = docs
-              .where((d) =>
+             .where((d) =>
                   d.data()['uid'] == uid ||
                   (d.data()['collabUid'] == uid &&
                       d.data()['collabStatus'] == 'accepted'))
-              .toList();
+             .toList();
           if (uid != me.uid) {
             docs = docs.where((d) => !isScheduledFuture(d.data())).toList();
           }
@@ -1418,18 +1435,18 @@ class PostGrid extends StatelessWidget {
           }
         } else {
           docs = docs
-              .where((d) =>
+             .where((d) =>
                   d.data()['archived'] != true &&
                   !isScheduledFuture(d.data()) &&
                   !(d.data()['isPrivateOwner'] == true &&
                       d.data()['uid'] != me.uid &&
                       !me.isAdmin))
-              .toList();
+             .toList();
         }
         docs.sort((a, b) =>
             ((b.data()['createdAt'] as Timestamp?)?.millisecondsSinceEpoch ??
                     0)
-                .compareTo(
+               .compareTo(
                     (a.data()['createdAt'] as Timestamp?)
                             ?.millisecondsSinceEpoch ??
                         0));
@@ -1572,19 +1589,19 @@ class ReelsPage extends StatelessWidget {
         stream: db.collection('posts').snapshots(),
         builder: (context, snap) {
           final docs = (snap.data?.docs ?? [])
-              .where((d) =>
+             .where((d) =>
                   d.data()['type'] == 'video' &&
                   d.data()['archived'] != true &&
                   !isScheduledFuture(d.data()) &&
                   !(d.data()['isPrivateOwner'] == true &&
                       d.data()['uid'] != me.uid &&
                       !me.isAdmin))
-              .toList()
-            ..sort((a, b) =>
+             .toList()
+           ..sort((a, b) =>
                 ((b.data()['createdAt'] as Timestamp?)
                             ?.millisecondsSinceEpoch ??
                         0)
-                    .compareTo((a.data()['createdAt'] as Timestamp?)
+                   .compareTo((a.data()['createdAt'] as Timestamp?)
                             ?.millisecondsSinceEpoch ??
                         0));
           if (docs.isEmpty) {
@@ -1643,12 +1660,12 @@ class _ReelItem extends StatelessWidget {
                   color: Colors.white,
                   fontWeight: FontWeight.w800,
                   fontSize: 16)),
-          if ((d['caption'] ?? '').toString().isNotEmpty) ...[
+          if ((d['caption'] ?? '').toString().isNotEmpty)...[
             const SizedBox(height: 6),
             Text(d['caption'].toString(),
                 style: const TextStyle(color: Colors.white, height: 1.35)),
           ],
-          if ((d['musicTitle'] ?? '').toString().isNotEmpty) ...[
+          if ((d['musicTitle'] ?? '').toString().isNotEmpty)...[
             const SizedBox(height: 8),
             GestureDetector(
               onTap: () async {
@@ -1686,7 +1703,7 @@ class _ReelItem extends StatelessWidget {
                 size: 32),
             onPressed: () async {
               await doc.reference.update({
-                'likes': liked
+               'likes': liked
                     ? FieldValue.arrayRemove([me.uid])
                     : FieldValue.arrayUnion([me.uid])
               });
@@ -1769,8 +1786,8 @@ class SavedPostsPage extends StatelessWidget {
             stream: db.collection('posts').snapshots(),
             builder: (context, ps) {
               final docs = (ps.data?.docs ?? [])
-                  .where((d) => ids.contains(d.id))
-                  .toList();
+                 .where((d) => ids.contains(d.id))
+                 .toList();
               return ListView.builder(
                 padding: const EdgeInsets.only(bottom: 20),
                 itemCount: docs.length,
@@ -1796,12 +1813,12 @@ class HighlightsRow extends StatelessWidget {
       stream: db.collection('stories').where('uid', isEqualTo: uid).snapshots(),
       builder: (context, snap) {
         final docs = (snap.data?.docs ?? [])
-            .where((d) => d.data()['highlight'] == true)
-            .toList()
-          ..sort((a, b) =>
+           .where((d) => d.data()['highlight'] == true)
+           .toList()
+         ..sort((a, b) =>
               ((a.data()['createdAt'] as Timestamp?)?.millisecondsSinceEpoch ??
                       0)
-                  .compareTo((b.data()['createdAt'] as Timestamp?)
+                 .compareTo((b.data()['createdAt'] as Timestamp?)
                           ?.millisecondsSinceEpoch ??
                       0));
         if (docs.isEmpty) return const SizedBox.shrink();
@@ -1833,12 +1850,12 @@ class HighlightsRow extends StatelessWidget {
                               docs[i].data()['type'] != 'video' &&
                                       (docs[i].data()['mediaUrl'] ??
                                               docs[i].data()['imageUrl'] ??
-                                              '')
-                                          .toString()
-                                          .isNotEmpty
+                                             '')
+                                         .toString()
+                                         .isNotEmpty
                                   ? NetworkImage((docs[i].data()['mediaUrl'] ??
                                           docs[i].data()['imageUrl'])
-                                      .toString())
+                                     .toString())
                                   : null,
                           child: docs[i].data()['type'] == 'video'
                               ? const Icon(CupertinoIcons.play_fill,
@@ -1888,13 +1905,13 @@ class MutualFriendsLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     if (me.uid == other.uid) return const SizedBox.shrink();
     Stream<Set<String>> friendsOf(String uid) => db
-        .collection('friendships')
-        .where('users', arrayContains: uid)
-        .snapshots()
-        .map((snap) => <String>{
+       .collection('friendships')
+       .where('users', arrayContains: uid)
+       .snapshots()
+       .map((snap) => <String>{
               for (final d in snap.docs)
-                ...(List<String>.from(d.data()['users'] ?? const [])
-                    .where((x) => x != uid)),
+               ...(List<String>.from(d.data()['users'] ?? const [])
+                   .where((x) => x != uid)),
             });
     return StreamBuilder<Set<String>>(
       stream: friendsOf(me.uid),
@@ -1907,7 +1924,7 @@ class MutualFriendsLabel extends StatelessWidget {
           return Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-                '${mutual.length} mutual friend${mutual.length == 1 ? '' : 's'}',
+               '${mutual.length} mutual friend${mutual.length == 1 ? '' : 's'}',
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: textDim, fontSize: 13)),
           );
