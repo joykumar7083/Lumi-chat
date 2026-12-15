@@ -1290,6 +1290,23 @@ class MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final mine = data['senderId'] == me.uid;
     final deleted = data['deleted'] == true;
+    if (data['type'] == 'call' && !deleted) {
+      return Center(
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+              color: card,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: const Color(0xFF2A3358))),
+          child: Text((data['text'] ?? '📞 Audio call').toString(),
+              style: const TextStyle(
+                  color: textDim,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600)),
+        ),
+      );
+    }
     final replyTo = data['replyTo'] as Map?;
     final reactions = (data['reactions'] as Map?) ?? const {};
     return Align(
