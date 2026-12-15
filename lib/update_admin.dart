@@ -335,7 +335,7 @@ class _AdminUpdatePageState extends State<AdminUpdatePage> {
     final ok = await _confirmVersion(
       title: 'Upload & publish APK',
       detail: '$fileName • ${fmtBytes(size)}'
-          '${info?.packageName.isNotEmpty == true ? '\nPackage: ${info.packageName}' : ''}'
+          '${(info?.packageName ?? '').isNotEmpty ? '\nPackage: ${info!.packageName}' : ''}'
           '${code != null ? '\nVersion auto-detected from the APK.' : '\nVersion could not be read from the APK — confirm it below.'}',
       detectedCode: code,
       detectedName: vName,
@@ -453,7 +453,7 @@ class _AdminUpdatePageState extends State<AdminUpdatePage> {
       }
       var fileName = '';
       final disp = headers['content-disposition'] ?? '';
-      final dm = RegExp(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)"?')
+      final dm = RegExp(r'filename\*?=(?:UTF-8..)?["]?([^";]+)["]?')
           .firstMatch(disp);
       if (dm != null) fileName = Uri.decodeComponent(dm.group(1)!);
       if (fileName.isEmpty) {
