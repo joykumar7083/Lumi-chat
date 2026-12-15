@@ -168,6 +168,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
   bool uploadingImage = false;
   Map<String, dynamic>? replyData;
   String? replyId;
+  final Set<String> _ackMarked = {};
 
   DocumentReference<Map<String, dynamic>> get groupRef =>
       db.collection('groups').doc(widget.groupId);
@@ -250,6 +251,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
          'senderName': (reply['senderName'] ?? '').toString(),
         },
      'seenBy': [widget.me.uid],
+     'deliveredTo': [widget.me.uid],
      'createdAt': FieldValue.serverTimestamp(),
     });
     final preview = type == 'image'
@@ -264,6 +266,10 @@ class _GroupChatPageState extends State<GroupChatPage> {
     final gname = (g.data()?['name'] ?? 'Group').toString();
     await groupRef.update({
      'lastSentAt.${widget.me.uid}': FieldValue.serverTimestamp(),
+     'lastSenderId': widget.me.uid,
+     'lastMessageId': msgRef.id,
+     'lastDeliveredTo': [widget.me.uid],
+     'lastSeenBy': [widget.me.uid],
      'lastMessage': '${widget.me.name}: $preview',
      'lastTime': FieldValue.serverTimestamp(),
       for (final m in members)
@@ -317,6 +323,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
      'audioUrl': '',
      'durationSec': 0,
      'seenBy': [widget.me.uid],
+     'deliveredTo': [widget.me.uid],
      'createdAt': FieldValue.serverTimestamp(),
     });
     await groupRef.update({
@@ -584,14 +591,47 @@ class _GroupChatPageState extends State<GroupChatPage> {
                           final sender = byId[senderId];
                           final seenByIds =
                               List<String>.from(d['seenBy'] ?? const []);
-                          if (!mine &&
-                              prefBool('readReceipts') &&
-                              !seenByIds.contains(widget.me.uid)) {
-                            docs[i].reference.update({
-                              'seenBy':
-                                  FieldValue.arrayUnion([widget.me.uid])
-                            }).catchError((_) {});
+                          final deliveredIds = List<String>.from(
+                              d['deliveredTo'] ?? const []);
+                          if (!mine && !_ackMarked.contains(docs[i].id)) {
+                            final needSeen = prefBool('readReceipts') &&
+                                !seenByIds.contains(widget.me.uid);
+                            final needDelivered =
+                                !deliveredIds.contains(widget.me.uid);
+                            if (needSeen || needDelivered) {
+                              _ackMarked.add(docs[i].id);
+                              final b = db.batch();
+                              b.update(docs[i].reference, {
+                                if (needSeen)
+                                  'seenBy': FieldValue.arrayUnion(
+                                      [widget.me.uid]),
+                                if (needDelivered) ...{
+                                  'deliveredTo': FieldValue.arrayUnion(
+                                      [widget.me.uid]),
+                                  'deliveredAt':
+                                      FieldValue.serverTimestamp(),
+                                },
+                              });
+                              b.update(groupRef, {
+                                'lastSeenBy': FieldValue.arrayUnion(
+                                    [widget.me.uid]),
+                                'lastDeliveredTo': FieldValue.arrayUnion(
+                                    [widget.me.uid]),
+                              });
+                              b.commit().catchError((_) {});
+                            }
                           }
+                          final recipients =
+                              (List<String>.from(g['members'] ?? const [])
+                                      .length -
+                                  1)
+                                  .clamp(0, 9999);
+                          final seenOthers = seenByIds
+                              .where((id) => id != widget.me.uid)
+                              .length;
+                          final deliveredOthers = deliveredIds
+                              .where((id) => id != widget.me.uid)
+                              .length;
                           final lastOwn = docs.indexWhere(
                               (x) => x.data()['senderId'] == widget.me.uid);
                           final bubble = MessageBubble(
@@ -599,6 +639,12 @@ class _GroupChatPageState extends State<GroupChatPage> {
                             data: d,
                             docRef: docs[i].reference,
                             isLastOwn: i == lastOwn,
+                            showSeen: true,
+                            seen: recipients > 0 &&
+                                seenOthers >= recipients,
+                            delivered: recipients > 0 &&
+                                (deliveredOthers >= recipients ||
+                                    seenOthers >= recipients),
                             seenByUsers: [
                               for (final id in seenByIds)
                                 if (id != widget.me.uid && byId[id] != null)
