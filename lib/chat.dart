@@ -200,7 +200,11 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _setTyping(bool v) {
-    if (v && !prefBool('typingPrivacy')) return;
+    if (v &&
+        (!prefBool('typingPrivacy') ||
+            presenceHiddenFromMe(widget.other.uid))) {
+      return;
+    }
     _typing = v;
     convRef.update({'typing.${widget.me.uid}': v}).catchError((_) {});
   }
@@ -494,16 +498,28 @@ class _ChatPageState extends State<ChatPage> {
                                         fontWeight: FontWeight.w800)),
                               ],
                             ]),
-                            Text(
-                                theyTyping
-                                    ? 'Typing...'
-                                    : lastSeenLabel(other),
-                                style: TextStyle(
-                                    color: theyTyping ? purple : textDim,
-                                    fontSize: 12,
-                                    fontWeight: theyTyping
-                                        ? FontWeight.w700
-                                        : FontWeight.w400)),
+                            ValueListenableBuilder<Set<String>>(
+                              valueListenable: blockedEitherUids,
+                              builder: (context, blocked, _) {
+                                final hidePresence =
+                                    blocked.contains(other.uid);
+                                final showTyping =
+                                    theyTyping && !hidePresence;
+                                return Text(
+                                    showTyping
+                                        ? 'Typing...'
+                                        : hidePresence
+                                            ? '@${other.username}'
+                                            : lastSeenLabel(other),
+                                    style: TextStyle(
+                                        color:
+                                            showTyping ? purple : textDim,
+                                        fontSize: 12,
+                                        fontWeight: showTyping
+                                            ? FontWeight.w700
+                                            : FontWeight.w400));
+                              },
+                            ),
                           ]),
                     ),
                   ]),
