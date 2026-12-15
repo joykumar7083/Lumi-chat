@@ -9,12 +9,12 @@ function b64url(buf) {
     .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-async function fcmAccessToken(sa) {
+async function fcmAccessToken(sa, scope = 'https://www.googleapis.com/auth/firebase.messaging') {
   const now = Math.floor(Date.now() / 1000);
   const header = b64url(new TextEncoder().encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
   const claim = b64url(new TextEncoder().encode(JSON.stringify({
     iss: sa.client_email,
-    scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    scope: scope,
     aud: 'https://oauth2.googleapis.com/token',
     iat: now, exp: now + 3600,
   })));
@@ -83,11 +83,177 @@ async function notify(request, env) {
   return Response.json(data, { status: res.status });
 }
 
+
+// ---------------------------------------------------------------------------
+// Admin endpoints (storage manager + broadcast push).
+// Auth: Firebase ID token (Authorization: Bearer <idToken>) verified
+// against Google's securetoken JWKS (RS256), audience = Firebase project,
+// then Firestore users/{uid}.role must be 'admin' (checked with the
+// service account). No unauthenticated access, ever.
+// ---------------------------------------------------------------------------
+
+function b64urlDecode(str) {
+  const b64 = str.replace(/-/g, '+').replace(/_/g, '/')
+    .padEnd(Math.ceil(str.length / 4) * 4, '=');
+  const bin = atob(b64);
+  return Uint8Array.from(bin, c => c.charCodeAt(0));
+}
+
+let jwksCache = { at: 0, keys: [] };
+async function secureTokenKeys() {
+  if (Date.now() - jwksCache.at < 3600 * 1000 && jwksCache.keys.length) {
+    return jwksCache.keys;
+  }
+  const res = await fetch(
+    'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com');
+  const data = await res.json();
+  jwksCache = { at: Date.now(), keys: data.keys || [] };
+  return jwksCache.keys;
+}
+
+/// Verify Firebase ID token; returns uid or null.
+async function verifyIdToken(token, projectId) {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const header = JSON.parse(new TextDecoder().decode(b64urlDecode(parts[0])));
+    const payload = JSON.parse(new TextDecoder().decode(b64urlDecode(parts[1])));
+    const now = Math.floor(Date.now() / 1000);
+    if (header.alg !== 'RS256' || !header.kid) return null;
+    if (payload.aud !== projectId) return null;
+    if (payload.iss !== 'https://securetoken.google.com/' + projectId) return null;
+    if (!payload.sub || payload.exp <= now || payload.iat > now + 300) return null;
+    const keys = await secureTokenKeys();
+    const jwk = keys.find(k => k.kid === header.kid);
+    if (!jwk) return null;
+    const key = await crypto.subtle.importKey(
+      'jwk', { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    const ok = await crypto.subtle.verify(
+      'RSASSA-PKCS1-v1_5', key,
+      b64urlDecode(parts[2]),
+      new TextEncoder().encode(parts[0] + '.' + parts[1]));
+    return ok ? payload.sub : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Returns {uid, sa} if caller is a verified admin, else a Response error.
+async function requireAdmin(request, env) {
+  if (!env.FCM_SERVICE_ACCOUNT) {
+    return Response.json({ error: 'FCM secret not set on Worker' }, { status: 500 });
+  }
+  const sa = JSON.parse(env.FCM_SERVICE_ACCOUNT);
+  const authz = request.headers.get('authorization') || '';
+  const token = authz.startsWith('Bearer ') ? authz.slice(7) : '';
+  if (!token) return Response.json({ error: 'Missing ID token' }, { status: 401 });
+  const uid = await verifyIdToken(token, sa.project_id);
+  if (!uid) return Response.json({ error: 'Invalid ID token' }, { status: 401 });
+  // Check role in Firestore via REST with service-account token.
+  const access = await fcmAccessToken(sa, 'https://www.googleapis.com/auth/datastore');
+  const res = await fetch(
+    'https://firestore.googleapis.com/v1/projects/' + sa.project_id +
+    '/databases/(default)/documents/users/' + encodeURIComponent(uid),
+    { headers: { authorization: 'Bearer ' + access } });
+  if (!res.ok) return Response.json({ error: 'Profile not found' }, { status: 403 });
+  const doc = await res.json();
+  const role = doc.fields && doc.fields.role && doc.fields.role.stringValue;
+  if (role !== 'admin') {
+    return Response.json({ error: 'Admin only' }, { status: 403 });
+  }
+  return { uid, sa };
+}
+
+async function adminStorageList(request, env) {
+  const auth = await requireAdmin(request, env);
+  if (auth instanceof Response) return auth;
+  const url = new URL(request.url);
+  const prefix = url.searchParams.get('prefix') || '';
+  const cursor = url.searchParams.get('cursor') || undefined;
+  const listed = await env.BUCKET.list({ prefix, cursor, limit: 100 });
+  return Response.json({
+    objects: listed.objects.map(o => ({
+      key: o.key,
+      size: o.size,
+      uploaded: o.uploaded ? o.uploaded.toISOString() : '',
+      contentType: (o.httpMetadata && o.httpMetadata.contentType) || '',
+    })),
+    truncated: listed.truncated,
+    cursor: listed.truncated ? listed.cursor : null,
+  });
+}
+
+async function adminStorageDelete(request, env) {
+  const auth = await requireAdmin(request, env);
+  if (auth instanceof Response) return auth;
+  const { key } = await request.json().catch(() => ({}));
+  if (!key || typeof key !== 'string' || key.includes('..') || key.length > 512) {
+    return Response.json({ error: 'Bad key' }, { status: 400 });
+  }
+  await env.BUCKET.delete(key);
+  return Response.json({ ok: true, key });
+}
+
+async function adminBroadcast(request, env) {
+  const auth = await requireAdmin(request, env);
+  if (auth instanceof Response) return auth;
+  const { title, body } = await request.json().catch(() => ({}));
+  if (!body) return Response.json({ error: 'Missing body' }, { status: 400 });
+  const sa = auth.sa;
+  const access = await fcmAccessToken(sa, 'https://www.googleapis.com/auth/datastore');
+  const listRes = await fetch(
+    'https://firestore.googleapis.com/v1/projects/' + sa.project_id +
+    '/databases/(default)/documents/users?pageSize=300',
+    { headers: { authorization: 'Bearer ' + access } });
+  const list = await listRes.json();
+  const tokens = (list.documents || [])
+    .map(d => d.fields && d.fields.fcmToken && d.fields.fcmToken.stringValue)
+    .filter(t => t && t.length > 20);
+  const fcmAccess = await fcmAccessToken(sa);
+  let sent = 0;
+  for (const token of tokens) {
+    try {
+      const r = await fetch(
+        'https://fcm.googleapis.com/v1/projects/' + sa.project_id + '/messages:send',
+        {
+          method: 'POST',
+          headers: {
+            authorization: 'Bearer ' + fcmAccess,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({
+            message: {
+              token,
+              notification: {
+                title: String(title || 'Lumi Chat').slice(0, 80),
+                body: String(body).slice(0, 300),
+              },
+              data: { type: 'broadcast', title: String(title || 'Lumi Chat'), body: String(body).slice(0, 300) },
+              android: { priority: 'high' },
+            },
+          }),
+        });
+      if (r.ok) sent++;
+    } catch (_) {}
+  }
+  return Response.json({ ok: true, sent, total: tokens.length });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === 'POST' && url.pathname === '/notify') {
       return notify(request, env);
+    }
+    if (request.method === 'GET' && url.pathname === '/admin/storage/list') {
+      return adminStorageList(request, env);
+    }
+    if (request.method === 'POST' && url.pathname === '/admin/storage/delete') {
+      return adminStorageDelete(request, env);
+    }
+    if (request.method === 'POST' && url.pathname === '/admin/broadcast') {
+      return adminBroadcast(request, env);
     }
     if (request.method !== 'POST') {
       return new Response('Lumi Chat upload worker', { status: 200 });
