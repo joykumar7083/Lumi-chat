@@ -51,25 +51,25 @@ Future<void> createNotification({
   } catch (_) {}
   try {
     await db.collection('notifications').add({
-      'toUid': toUid,
-      'fromUid': from.uid,
-      'fromName': from.name,
-      'fromPhoto': from.photoUrl,
-      'type': type,
-      'text': text,
-      'targetId': targetId,
-      'postId': postId,
-      'commentId': commentId,
-      'read': false,
-      'createdAt': FieldValue.serverTimestamp(),
+     'toUid': toUid,
+     'fromUid': from.uid,
+     'fromName': from.name,
+     'fromPhoto': from.photoUrl,
+     'type': type,
+     'text': text,
+     'targetId': targetId,
+     'postId': postId,
+     'commentId': commentId,
+     'read': false,
+     'createdAt': FieldValue.serverTimestamp(),
     });
   } catch (_) {}
   pushNotify(toUid, 'Lumi Chat', text, data: {
-    'type': type,
-    'fromUid': from.uid,
-    'targetId': targetId,
-    'postId': postId,
-    'commentId': commentId,
+   'type': type,
+   'fromUid': from.uid,
+   'targetId': targetId,
+   'postId': postId,
+   'commentId': commentId,
   });
 }
 
@@ -92,7 +92,7 @@ Future<void> handleNotificationData(Map<String, dynamic> data) async {
     }
     if (postId.isNotEmpty &&
         const {'comment', 'comment_reply', 'comment_like', 'post_like', 'collab_accept'}
-            .contains(type)) {
+           .contains(type)) {
       await openPostById(nav.context, me, postId,
           commentId: (data['commentId'] ?? '').toString(),
           openComments: type != 'post_like');
@@ -108,7 +108,7 @@ Future<void> handleNotificationData(Map<String, dynamic> data) async {
       }
       final callerId =
           (callDoc.data()?['callerId'] ?? data['callerId'] ?? '')
-              .toString();
+             .toString();
       if (callerId.isEmpty) return;
       final callerDoc = await db.collection('users').doc(callerId).get();
       if (!callerDoc.exists) return;
@@ -117,6 +117,15 @@ Future<void> handleNotificationData(Map<String, dynamic> data) async {
               me: me,
               caller: AppUser.fromDoc(callerDoc),
               callId: callId)));
+      return;
+    }
+    if ((type == 'appeal' || type == 'verified_request' || type == 'mail') &&
+        me.isAdmin) {
+      nav.push(MaterialPageRoute(builder: (_) => AdminPage(me: me)));
+      return;
+    }
+    if (type == 'mail') {
+      nav.push(MaterialPageRoute(builder: (_) => MailPage(me: me)));
       return;
     }
     if (type == 'follow_request') {
@@ -206,13 +215,13 @@ class NotificationBell extends StatelessWidget {
             top: 4,
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: db
-                  .collection('notifications')
-                  .where('toUid', isEqualTo: me.uid)
-                  .snapshots(),
+                 .collection('notifications')
+                 .where('toUid', isEqualTo: me.uid)
+                 .snapshots(),
               builder: (context, snap) {
                 final unread = (snap.data?.docs ?? [])
-                    .where((d) => d.data()['read'] != true)
-                    .length;
+                   .where((d) => d.data()['read'] != true)
+                   .length;
                 if (unread == 0) return const SizedBox.shrink();
                 return Container(
                   padding:
@@ -240,22 +249,22 @@ class NotificationsPage extends StatelessWidget {
   const NotificationsPage({super.key, required this.me});
 
   IconData _icon(String type) => switch (type) {
-        'friend_request' => CupertinoIcons.person_badge_plus_fill,
-        'friend_accept' => CupertinoIcons.checkmark_circle_fill,
-        'follow' => CupertinoIcons.person_add_solid,
-        'story_like' => CupertinoIcons.heart_fill,
-        'post_like' => CupertinoIcons.heart_fill,
-        'comment' => CupertinoIcons.chat_bubble_fill,
-        'comment_reply' => CupertinoIcons.reply,
-        'comment_like' => CupertinoIcons.heart_fill,
-        'follow_request' => CupertinoIcons.person_badge_plus_fill,
-        'follow_accept' => CupertinoIcons.checkmark_circle_fill,
-        'collab_invite' => CupertinoIcons.person_2_fill,
-        'collab_accept' => CupertinoIcons.person_2_fill,
-        'verified' => CupertinoIcons.checkmark_seal_fill,
-        'story_question' => CupertinoIcons.question_circle_fill,
-        'chat' => CupertinoIcons.chat_bubble_2_fill,
-        'group' => CupertinoIcons.person_3_fill,
+       'friend_request' => CupertinoIcons.person_badge_plus_fill,
+       'friend_accept' => CupertinoIcons.checkmark_circle_fill,
+       'follow' => CupertinoIcons.person_add_solid,
+       'story_like' => CupertinoIcons.heart_fill,
+       'post_like' => CupertinoIcons.heart_fill,
+       'comment' => CupertinoIcons.chat_bubble_fill,
+       'comment_reply' => CupertinoIcons.reply,
+       'comment_like' => CupertinoIcons.heart_fill,
+       'follow_request' => CupertinoIcons.person_badge_plus_fill,
+       'follow_accept' => CupertinoIcons.checkmark_circle_fill,
+       'collab_invite' => CupertinoIcons.person_2_fill,
+       'collab_accept' => CupertinoIcons.person_2_fill,
+       'verified' => CupertinoIcons.checkmark_seal_fill,
+       'story_question' => CupertinoIcons.question_circle_fill,
+       'chat' => CupertinoIcons.chat_bubble_2_fill,
+       'group' => CupertinoIcons.person_3_fill,
         _ => CupertinoIcons.bell_fill,
       };
 
@@ -274,7 +283,7 @@ class NotificationsPage extends StatelessWidget {
     }
     if (postId.isNotEmpty &&
         const {'comment', 'comment_reply', 'comment_like', 'post_like', 'collab_accept'}
-            .contains(type)) {
+           .contains(type)) {
       await openPostById(context, me, postId,
           commentId: (d['commentId'] ?? '').toString(),
           openComments: type != 'post_like');
@@ -326,9 +335,9 @@ class NotificationsPage extends StatelessWidget {
           TextButton(
             onPressed: () async {
               final snap = await db
-                  .collection('notifications')
-                  .where('toUid', isEqualTo: me.uid)
-                  .get();
+                 .collection('notifications')
+                 .where('toUid', isEqualTo: me.uid)
+                 .get();
               final batch = db.batch();
               for (final d in snap.docs) {
                 if (d.data()['read'] != true) {
@@ -344,9 +353,9 @@ class NotificationsPage extends StatelessWidget {
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: db
-            .collection('notifications')
-            .where('toUid', isEqualTo: me.uid)
-            .snapshots(),
+           .collection('notifications')
+           .where('toUid', isEqualTo: me.uid)
+           .snapshots(),
         builder: (context, snap) {
           if (!snap.hasData) {
             return const Center(
@@ -356,14 +365,14 @@ class NotificationsPage extends StatelessWidget {
               final ta = a.data()['createdAt'] as Timestamp?;
               final tb = b.data()['createdAt'] as Timestamp?;
               return (tb?.millisecondsSinceEpoch ?? 0)
-                  .compareTo(ta?.millisecondsSinceEpoch ?? 0);
+                 .compareTo(ta?.millisecondsSinceEpoch ?? 0);
             });
           if (docs.isEmpty) {
             return const EmptyState(
               icon: CupertinoIcons.bell,
               title: 'No notifications yet',
               subtitle:
-                  'Friend requests, follows and story likes will show up here.',
+                 'Friend requests, follows and story likes will show up here.',
             );
           }
           return ListView.builder(
@@ -605,12 +614,12 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
       if (liked) {
         _likedLocal.remove(d.id);
         await d.reference.update({
-          'likes': FieldValue.arrayRemove([widget.me.uid])
+         'likes': FieldValue.arrayRemove([widget.me.uid])
         });
       } else {
         _likedLocal.add(d.id);
         await d.reference.update({
-          'likes': FieldValue.arrayUnion([widget.me.uid])
+         'likes': FieldValue.arrayUnion([widget.me.uid])
         });
         await createNotification(
           from: widget.me,
@@ -671,7 +680,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
     if (d.data()['uid'] == widget.me.uid) return;
     try {
       await d.reference.update({
-        'viewers': FieldValue.arrayUnion([widget.me.uid])
+       'viewers': FieldValue.arrayUnion([widget.me.uid])
       });
     } catch (_) {}
   }
@@ -791,10 +800,20 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
                                 color: Colors.white,
                                 fontWeight: FontWeight.w700)),
                         Text(
-                            '${timeLabel(data['createdAt'] as Timestamp?)}${data['closeFriendsOnly'] == true ? ' • Close friends 💚' : ''}',
+                           '${timeLabel(data['createdAt'] as Timestamp?)}${data['closeFriendsOnly'] == true ? ' • Close friends ' : ''}',
                             style: const TextStyle(
                                 color: Colors.white70, fontSize: 12)),
                       ]),
+                ),
+                IconButton(
+                  icon: const Icon(CupertinoIcons.arrow_down_circle_fill,
+                      color: Colors.white),
+                  tooltip: 'Download story',
+                  onPressed: () => downloadMedia(
+                      context,
+                      (data['mediaUrl'] ?? data['imageUrl'] ?? '')
+                          .toString(),
+                      kind: data['type'] == 'video' ? 'video' : 'image'),
                 ),
                 if (data['type'] == 'video')
                   IconButton(
@@ -819,7 +838,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
                       await d.reference.update({'highlight': on});
                       if (context.mounted) {
                         showToast(context,
-                            on ? 'Added to highlights ⭐' : 'Removed from highlights');
+                            on ? 'Added to highlights ' : 'Removed from highlights');
                       }
                     },
                   ),
@@ -830,7 +849,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
                     onPressed: () async {
                       timer?.cancel();
                       final ok = await confirmDialog(context,
-                          'Delete story?', 'This story will be removed.',
+                         'Delete story?', 'This story will be removed.',
                           action: 'Delete', destructive: true);
                       if (ok) {
                         await d.reference.delete();
@@ -864,8 +883,8 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
             const Spacer(),
             StoryStickersOverlay(me: widget.me, story: d),
             if (((data['overlayText'] ?? data['caption']) ?? '')
-                .toString()
-                .isNotEmpty)
+               .toString()
+               .isNotEmpty)
               Container(
                 width: double.infinity,
                 margin: const EdgeInsets.fromLTRB(20, 0, 20, 14),
@@ -900,7 +919,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
                           color: Color(0xFFEC4899), size: 17),
                       const SizedBox(width: 6),
                       Text(
-                          '${List<String>.from(data['likes'] ?? const []).length} likes',
+                         '${List<String>.from(data['likes'] ?? const []).length} likes',
                           style: const TextStyle(color: Colors.white70)),
                     ]),
                   )
@@ -910,7 +929,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
                     child: Row(mainAxisSize: MainAxisSize.min, children: [
                       Icon(
                           (List<String>.from(data['likes'] ?? const [])
-                                      .contains(widget.me.uid) ||
+                                     .contains(widget.me.uid) ||
                                   _likedLocal.contains(d.id))
                               ? CupertinoIcons.heart_fill
                               : CupertinoIcons.heart,
