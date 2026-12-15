@@ -128,6 +128,10 @@ Future<void> handleNotificationData(Map<String, dynamic> data) async {
       nav.push(MaterialPageRoute(builder: (_) => MailPage(me: me)));
       return;
     }
+    if (type == 'login_alert') {
+      nav.push(MaterialPageRoute(builder: (_) => DevicesPage(me: me)));
+      return;
+    }
     if (type == 'follow_request') {
       nav.push(MaterialPageRoute(builder: (_) => FriendsPage(me: me)));
       return;
@@ -258,6 +262,7 @@ class NotificationsPage extends StatelessWidget {
        'comment_reply' => CupertinoIcons.reply,
        'comment_like' => CupertinoIcons.heart_fill,
        'follow_request' => CupertinoIcons.person_badge_plus_fill,
+       'login_alert' => CupertinoIcons.lock_shield_fill,
        'follow_accept' => CupertinoIcons.checkmark_circle_fill,
        'collab_invite' => CupertinoIcons.person_2_fill,
        'collab_accept' => CupertinoIcons.person_2_fill,
