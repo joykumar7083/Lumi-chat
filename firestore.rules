@@ -136,7 +136,12 @@ service cloud.firestore {
               || (resource.data.senderId == request.auth.uid
                   && request.resource.data.get('deleted', false) == true)
               || (resource.data.senderId == request.auth.uid
-                  && request.resource.data.get('edited', false) == true));
+                  && request.resource.data.get('edited', false) == true))
+          // Receiver (non-sender) may only ack: delivered/seen/react.
+          && (resource.data.senderId == request.auth.uid
+              || request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['seenBy', 'deliveredTo', 'deliveredAt',
+                      'reactions', 'deletedFor', 'viewOnceOpenedBy']));
         allow delete: if isAdmin()
           || (notBanned() && request.auth.uid in participants()
               && (resource.data.get('vanish', false) == true
@@ -290,7 +295,7 @@ service cloud.firestore {
         && (request.auth.uid in resource.data.members || isAdmin())
         && (
           request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['lastMessage', 'lastTime', 'unread', 'lastSentAt', 'pinnedText', 'pinnedBy'])
+            .hasOnly(['lastMessage', 'lastTime', 'unread', 'lastSentAt', 'pinnedText', 'pinnedBy', 'lastSenderId', 'lastMessageId', 'lastDeliveredTo', 'lastSeenBy'])
           || request.auth.uid in resource.data.admins
           || isAdmin()
           || (request.resource.data.members
@@ -321,7 +326,12 @@ service cloud.firestore {
               || (resource.data.senderId == request.auth.uid
                   && request.resource.data.get('deleted', false) == true)
               || (resource.data.senderId == request.auth.uid
-                  && request.resource.data.get('edited', false) == true));
+                  && request.resource.data.get('edited', false) == true))
+          // Receiver (non-sender) may only ack: delivered/seen/react.
+          && (resource.data.senderId == request.auth.uid
+              || request.resource.data.diff(resource.data).affectedKeys()
+                  .hasOnly(['seenBy', 'deliveredTo', 'deliveredAt',
+                      'reactions', 'deletedFor', 'viewOnceOpenedBy']));
         allow delete: if isAdmin()
           || (notBanned()
               && request.auth.uid
