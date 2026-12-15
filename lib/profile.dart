@@ -53,47 +53,47 @@ class CountsRow extends StatelessWidget {
           Expanded(child: PostCountStat(uid: uid)),
           _count(
               context,
-              'Friends',
+             'Friends',
               db
-                  .collection('friendships')
-                  .where('users', arrayContains: uid)
-                  .snapshots(),
+                 .collection('friendships')
+                 .where('users', arrayContains: uid)
+                 .snapshots(),
               db
-                  .collection('friendships')
-                  .where('users', arrayContains: uid)
-                  .snapshots()
-                  .map((snap) => <String>[
+                 .collection('friendships')
+                 .where('users', arrayContains: uid)
+                 .snapshots()
+                 .map((snap) => <String>[
                         for (final d in snap.docs)
-                          ...(List<String>.from(d.data()['users'] ?? const [])
-                              .where((x) => x != uid)),
+                         ...(List<String>.from(d.data()['users'] ?? const [])
+                             .where((x) => x != uid)),
                       ])),
           _count(
               context,
-              'Followers',
+             'Followers',
               db
-                  .collection('follows')
-                  .where('followingUid', isEqualTo: uid)
-                  .snapshots(),
+                 .collection('follows')
+                 .where('followingUid', isEqualTo: uid)
+                 .snapshots(),
               db
-                  .collection('follows')
-                  .where('followingUid', isEqualTo: uid)
-                  .snapshots()
-                  .map((snap) => <String>[
+                 .collection('follows')
+                 .where('followingUid', isEqualTo: uid)
+                 .snapshots()
+                 .map((snap) => <String>[
                         for (final d in snap.docs)
                           d.data()['followerUid'].toString()
                       ])),
           _count(
               context,
-              'Following',
+             'Following',
               db
-                  .collection('follows')
-                  .where('followerUid', isEqualTo: uid)
-                  .snapshots(),
+                 .collection('follows')
+                 .where('followerUid', isEqualTo: uid)
+                 .snapshots(),
               db
-                  .collection('follows')
-                  .where('followerUid', isEqualTo: uid)
-                  .snapshots()
-                  .map((snap) => <String>[
+                 .collection('follows')
+                 .where('followerUid', isEqualTo: uid)
+                 .snapshots()
+                 .map((snap) => <String>[
                         for (final d in snap.docs)
                           d.data()['followingUid'].toString()
                       ])),
@@ -264,38 +264,38 @@ class RelationshipButtons extends StatelessWidget {
   Widget _buttons(BuildContext context) {
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: db
-          .collection('friendships')
-          .doc(convIdFor(me.uid, other.uid))
-          .snapshots(),
+         .collection('friendships')
+         .doc(convIdFor(me.uid, other.uid))
+         .snapshots(),
       builder: (context, fs) {
         final isFriend = fs.data?.exists ?? false;
         return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
           stream: db
-              .collection('friendRequests')
-              .doc('${me.uid}_${other.uid}')
-              .snapshots(),
+             .collection('friendRequests')
+             .doc('${me.uid}_${other.uid}')
+             .snapshots(),
           builder: (context, out) {
             final sent = out.data?.exists ?? false;
             return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
               stream: db
-                  .collection('friendRequests')
-                  .doc('${other.uid}_${me.uid}')
-                  .snapshots(),
+                 .collection('friendRequests')
+                 .doc('${other.uid}_${me.uid}')
+                 .snapshots(),
               builder: (context, inc) {
                 final incoming = inc.data?.exists ?? false;
                 return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
                   stream: db
-                      .collection('follows')
-                      .doc('${me.uid}_${other.uid}')
-                      .snapshots(),
+                     .collection('follows')
+                     .doc('${me.uid}_${other.uid}')
+                     .snapshots(),
                   builder: (context, fol) {
                     final following = fol.data?.exists ?? false;
                     return StreamBuilder<
                         DocumentSnapshot<Map<String, dynamic>>>(
                       stream: db
-                          .collection('closeFriends')
-                          .doc('${me.uid}_${other.uid}')
-                          .snapshots(),
+                         .collection('closeFriends')
+                         .doc('${me.uid}_${other.uid}')
+                         .snapshots(),
                       builder: (context, cf) {
                         final isClose = cf.data?.exists ?? false;
                         return Column(
@@ -306,12 +306,12 @@ class RelationshipButtons extends StatelessWidget {
                                   _ActionButton(
                                     label: 'Friends',
                                     icon: CupertinoIcons
-                                        .checkmark_circle_fill,
+                                       .checkmark_circle_fill,
                                     onTap: () async {
                                       final ok = await confirmDialog(
                                           context,
-                                          'Unfriend?',
-                                          'Remove ${other.name} from your friends?',
+                                         'Unfriend?',
+                                         'Remove ${other.name} from your friends?',
                                           action: 'Unfriend',
                                           destructive: true);
                                       if (ok) {
@@ -328,7 +328,7 @@ class RelationshipButtons extends StatelessWidget {
                                       await acceptFriendRequest(me, other);
                                       if (context.mounted) {
                                         showToast(context,
-                                            'You are now friends 🎉');
+                                           'You are now friends ');
                                       }
                                     },
                                   )
@@ -356,9 +356,9 @@ class RelationshipButtons extends StatelessWidget {
                                 StreamBuilder<
                                     DocumentSnapshot<Map<String, dynamic>>>(
                                   stream: db
-                                      .collection('followRequests')
-                                      .doc('${me.uid}_${other.uid}')
-                                      .snapshots(),
+                                     .collection('followRequests')
+                                     .doc('${me.uid}_${other.uid}')
+                                     .snapshots(),
                                   builder: (context, fr) {
                                     final requested =
                                         fr.data?.exists ?? false;
@@ -377,15 +377,15 @@ class RelationshipButtons extends StatelessWidget {
                                               me.uid, other.uid);
                                         } else if (requested) {
                                           await db
-                                              .collection('followRequests')
-                                              .doc('${me.uid}_${other.uid}')
-                                              .delete();
+                                             .collection('followRequests')
+                                             .doc('${me.uid}_${other.uid}')
+                                             .delete();
                                         } else {
                                           await followUser(me, other);
                                           if (context.mounted &&
                                               other.isPrivate) {
                                             showToast(context,
-                                                'Follow request sent 🔒');
+                                               'Follow request sent ');
                                           }
                                         }
                                       },
@@ -394,7 +394,7 @@ class RelationshipButtons extends StatelessWidget {
                                 ),
                               ],
                             ),
-                            if (incoming && !isFriend) ...[
+                            if (incoming && !isFriend)...[
                               const SizedBox(height: 10),
                               Row(
                                 children: [
@@ -407,13 +407,13 @@ class RelationshipButtons extends StatelessWidget {
                                 ],
                               ),
                             ],
-                            if (isFriend) ...[
+                            if (isFriend)...[
                               const SizedBox(height: 10),
                               Row(
                                 children: [
                                   _ActionButton(
                                     label: isClose
-                                        ? 'Close friend 💚'
+                                        ? 'Close friend '
                                         : 'Add to close friends',
                                     icon: isClose
                                         ? CupertinoIcons.heart_fill
@@ -427,7 +427,7 @@ class RelationshipButtons extends StatelessWidget {
                                             context,
                                             isClose
                                                 ? 'Removed from close friends'
-                                                : 'Added to close friends 💚');
+                                                : 'Added to close friends ');
                                       }
                                     },
                                   ),
@@ -457,6 +457,9 @@ class UserProfilePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (hiddenFromMe(other.uid) && !me.isAdmin) {
+      return const AccountNotFoundPage();
+    }
     if (me.uid != other.uid && !_viewCounted.contains(other.uid)) {
       _viewCounted.add(other.uid);
       db.collection('users').doc(other.uid).update(
@@ -478,14 +481,14 @@ class UserProfilePage extends StatelessWidget {
           return ListView(
             padding: const EdgeInsets.fromLTRB(22, 6, 22, 28),
             children: [
-              Center(child: Avatar(user: u, size: 104)),
+              Center(child: GestureDetector(onTap: u.photoUrl.isEmpty ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ImageViewerPage(url: u.photoUrl))), child: Avatar(user: u, size: 104))),
               const SizedBox(height: 16),
               Center(child: NameWithBadge(user: u, fontSize: 23)),
               const SizedBox(height: 5),
               Center(
                   child: Text('@${u.username} • ${lastSeenLabel(u)}',
                       style: const TextStyle(color: textDim, fontSize: 14))),
-              if (u.bio.isNotEmpty) ...[
+              if (u.bio.isNotEmpty)...[
                 const SizedBox(height: 10),
                 Center(
                     child: Text(u.bio,
@@ -493,13 +496,13 @@ class UserProfilePage extends StatelessWidget {
                         style:
                             const TextStyle(color: textMain, height: 1.45))),
               ],
-              if (u.birthday.isNotEmpty) ...[
+              if (u.birthday.isNotEmpty)...[
                 const SizedBox(height: 8),
                 Center(
-                    child: Text('🎂 Birthday: ${u.birthday}',
+                    child: Text(' Birthday: ${u.birthday}',
                         style: const TextStyle(color: textDim))),
               ],
-              if (u.profileLink.isNotEmpty) ...[
+              if (u.profileLink.isNotEmpty)...[
                 const SizedBox(height: 6),
                 Center(
                   child: GestureDetector(
@@ -508,7 +511,7 @@ class UserProfilePage extends StatelessWidget {
                             ? u.profileLink
                             : 'https://${u.profileLink}'),
                         mode: LaunchMode.externalApplication),
-                    child: Text('🔗 ${u.profileLink}',
+                    child: Text(' ${u.profileLink}',
                         style: TextStyle(
                             color: accentColors.$1,
                             fontWeight: FontWeight.w700)),
@@ -519,7 +522,7 @@ class UserProfilePage extends StatelessWidget {
               const SizedBox(height: 22),
               CountsRow(uid: u.uid, me: me),
               HighlightsRow(me: me, uid: u.uid),
-              if (u.songTitle.isNotEmpty || u.songUrl.isNotEmpty) ...[
+              if (u.songTitle.isNotEmpty || u.songUrl.isNotEmpty)...[
                 const SizedBox(height: 16),
                 SongCard(user: u),
               ],
@@ -572,8 +575,8 @@ class UserProfilePage extends StatelessWidget {
                     } else {
                       final ok = await confirmDialog(
                           context,
-                          'Block ${u.name}?',
-                          'They will not be able to message you or see your stories.',
+                         'Block ${u.name}?',
+                         'They will not be able to message you or see your stories.',
                           action: 'Block',
                           destructive: true);
                       if (ok) {
@@ -631,9 +634,9 @@ class UserProfilePage extends StatelessWidget {
               if (u.isPrivate && !me.isAdmin)
                 StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
                   stream: db
-                      .collection('follows')
-                      .doc('${me.uid}_${u.uid}')
-                      .snapshots(),
+                     .collection('follows')
+                     .doc('${me.uid}_${u.uid}')
+                     .snapshots(),
                   builder: (context, fs) {
                     final following = fs.data?.exists ?? false;
                     if (following) {
@@ -649,14 +652,14 @@ class UserProfilePage extends StatelessWidget {
                         Icon(CupertinoIcons.lock_fill,
                             color: textDim, size: 44),
                         SizedBox(height: 12),
-                        Text('This account is private 🔒',
+                        Text('This account is private ',
                             style: TextStyle(
                                 color: textMain,
                                 fontWeight: FontWeight.w800,
                                 fontSize: 17)),
                         SizedBox(height: 6),
                         Text(
-                            'Follow this account to see their posts and stories.',
+                           'Follow this account to see their posts and stories.',
                             textAlign: TextAlign.center,
                             style: TextStyle(color: textDim, height: 1.45)),
                       ]),
