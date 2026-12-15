@@ -16,7 +16,7 @@ Future<void> setSetting(AppUser me, String key, dynamic value) async {
   await setPref(key, value);
   try {
     await db.collection('users').doc(me.uid).set({
-      'settings': {key: value}
+     'settings': {key: value}
     }, SetOptions(merge: true));
   } catch (_) {}
 }
@@ -136,7 +136,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   icon: CupertinoIcons.textformat_size,
                   title: 'Font size',
                   subtitle:
-                      '${(prefDouble('fontScale') * 100).round()}% — applies everywhere',
+                     '${(prefDouble('fontScale') * 100).round()}% — applies everywhere',
                   onTap: () async {
                     var v = prefDouble('fontScale');
                     await lumiSheet<void>(context,
@@ -168,7 +168,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     if (mounted) setState(() {});
                   }),
               _toggle('amoled', 'AMOLED black',
-                  'Pure black app background', CupertinoIcons.moon_fill,
+                 'Pure black app background', CupertinoIcons.moon_fill,
                   def: false, color: const Color(0xFF9AA3C7)),
               MenuRow(
                   icon: CupertinoIcons.photo_fill,
@@ -177,12 +177,12 @@ class _SettingsPageState extends State<SettingsPage> {
                   color: const Color(0xFFEC4899),
                   onTap: () async {
                     const options = [
-                      'Default',
-                      'Midnight',
-                      'Ocean',
-                      'Sunset',
-                      'Forest',
-                      'Royal'
+                     'Default',
+                     'Midnight',
+                     'Ocean',
+                     'Sunset',
+                     'Forest',
+                     'Royal'
                     ];
                     await lumiSheet<void>(context,
                         title: 'Chat wallpaper',
@@ -207,7 +207,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     if (mounted) setState(() {});
                   }),
               _toggle('dataSaver', 'Data saver',
-                  'Upload smaller photos to save data',
+                 'Upload smaller photos to save data',
                   CupertinoIcons.arrow_down_circle_fill,
                   def: false, color: const Color(0xFF2DD4BF)),
             ]),
@@ -217,16 +217,16 @@ class _SettingsPageState extends State<SettingsPage> {
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
             child: Column(children: [
               _toggle('activityStatus', 'Activity status',
-                  'Show when you are online', CupertinoIcons.circle_fill,
+                 'Show when you are online', CupertinoIcons.circle_fill,
                   color: const Color(0xFF22C55E)),
               _toggle('lastSeenPrivacy', 'Show last seen',
-                  'Others can see when you were last active',
+                 'Others can see when you were last active',
                   CupertinoIcons.clock_fill),
               _toggle('typingPrivacy', 'Typing indicator',
-                  'Others see when you are typing',
+                 'Others see when you are typing',
                   CupertinoIcons.text_bubble_fill),
               _toggle('readReceipts', 'Read receipts',
-                  'Send seen ticks in chats',
+                 'Send seen ticks in chats',
                   CupertinoIcons.checkmark_circle_fill,
                   color: const Color(0xFF38BDF8)),
               MenuRow(
@@ -275,10 +275,10 @@ class _SettingsPageState extends State<SettingsPage> {
                         maxLines: 2);
                     if (t == null) return;
                     final words = t
-                        .split(',')
-                        .map((e) => e.trim().toLowerCase())
-                        .where((e) => e.isNotEmpty)
-                        .toList();
+                       .split(',')
+                       .map((e) => e.trim().toLowerCase())
+                       .where((e) => e.isNotEmpty)
+                       .toList();
                     await setSetting(me, 'commentFilter', words);
                     if (context.mounted) {
                       showToast(context, 'Comment filter saved');
@@ -291,19 +291,19 @@ class _SettingsPageState extends State<SettingsPage> {
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
             child: Column(children: [
               _toggle('notify_chat', 'Message notifications',
-                  'Chats and groups', CupertinoIcons.chat_bubble_2_fill),
+                 'Chats and groups', CupertinoIcons.chat_bubble_2_fill),
               _toggle('notify_social', 'Social notifications',
-                  'Likes, comments, follows', CupertinoIcons.heart_fill,
+                 'Likes, comments, follows', CupertinoIcons.heart_fill,
                   color: const Color(0xFFEC4899)),
               _toggle('notify_friend', 'Friend notifications',
-                  'Friend and follow requests',
+                 'Friend and follow requests',
                   CupertinoIcons.person_2_fill,
                   color: const Color(0xFF2DD4BF)),
               _toggle('notify_story', 'Story notifications',
-                  'Story likes and answers', CupertinoIcons.circle_grid_hex_fill,
+                 'Story likes and answers', CupertinoIcons.circle_grid_hex_fill,
                   color: const Color(0xFFF5C542)),
               _toggle('notify_call', 'Call notifications',
-                  'Incoming audio calls', CupertinoIcons.phone_fill,
+                 'Incoming audio calls', CupertinoIcons.phone_fill,
                   color: const Color(0xFF22C55E)),
             ]),
           ),
@@ -400,13 +400,13 @@ class _SettingsPageState extends State<SettingsPage> {
                     );
                     if (picked == null) return;
                     final s =
-                        '${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+                       '${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
                     await setSetting(me, 'birthday', s);
                     await db
-                        .collection('users')
-                        .doc(me.uid)
-                        .update({'birthday': s});
-                    if (context.mounted) showToast(context, 'Birthday saved 🎂');
+                       .collection('users')
+                       .doc(me.uid)
+                       .update({'birthday': s});
+                    if (context.mounted) showToast(context, 'Birthday saved ');
                     if (mounted) setState(() {});
                   }),
               MenuRow(
@@ -422,9 +422,9 @@ class _SettingsPageState extends State<SettingsPage> {
                     if (t == null) return;
                     await setSetting(me, 'profileLink', t);
                     await db
-                        .collection('users')
-                        .doc(me.uid)
-                        .update({'profileLink': t});
+                       .collection('users')
+                       .doc(me.uid)
+                       .update({'profileLink': t});
                     if (context.mounted) showToast(context, 'Link saved');
                     if (mounted) setState(() {});
                   }),
@@ -465,7 +465,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   onTap: () async {
                     await Clipboard.setData(ClipboardData(
                         text:
-                            'Join me on Lumi Chat! My username is @${me.username} 💬'));
+                           'Join me on Lumi Chat! My username is @${me.username} '));
                     if (context.mounted) {
                       showToast(context, 'Invite copied — share it anywhere');
                     }
@@ -480,8 +480,8 @@ class _SettingsPageState extends State<SettingsPage> {
                     final data = Map<String, dynamic>.from(d.data() ?? {});
                     data.remove('fcmToken');
                     await Clipboard.setData(ClipboardData(
-                        text: const JsonEncoder.withIndent('  ')
-                            .convert(data.map((k, v) => MapEntry(
+                        text: const JsonEncoder.withIndent(' ')
+                           .convert(data.map((k, v) => MapEntry(
                                 k, v is Timestamp ? v.toDate().toIso8601String() : v)))));
                     if (context.mounted) {
                       showToast(context, 'Your data copied as JSON');
@@ -529,7 +529,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     await lumiDialog<void>(context,
                         title: 'Storage usage',
                         subtitle: 'Lumi Chat is using ${fmtBytes(total)} '
-                            'on this phone (documents + cache).',
+                           'on this phone (documents + cache).',
                         child: Text(fmtBytes(total),
                             style: const TextStyle(
                                 color: textMain,
@@ -543,6 +543,83 @@ class _SettingsPageState extends State<SettingsPage> {
                   color: const Color(0xFFFF6B6B),
                   onTap: () => deleteAccountFlow(context, me)),
             ]),
+          ),
+
+          const SectionTitle('Mail & account'),
+          GlowCard(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            child: Column(children: [
+              MenuRow(
+                  icon: CupertinoIcons.mail,
+                  title: 'Mail inbox',
+                  subtitle: 'Inbox, sent, starred, trash',
+                  color: const Color(0xFFEC4899),
+                  trailing: MailUnreadBadge(me: me),
+                  onTap: () => _go(MailPage(me: me))),
+              MenuRow(
+                  icon: CupertinoIcons.pencil,
+                  title: 'Compose mail',
+                  color: const Color(0xFF38BDF8),
+                  onTap: () => _go(ComposeMailPage(me: me))),
+              MenuRow(
+                  icon: CupertinoIcons.nosign,
+                  title: 'Blocked users',
+                  color: const Color(0xFFFF6B6B),
+                  onTap: () => _go(BlockedUsersPage(me: me))),
+              MenuRow(
+                  icon: CupertinoIcons.qrcode,
+                  title: 'My QR code',
+                  onTap: () => showQrProfile(context, me)),
+              MenuRow(
+                  icon: CupertinoIcons.checkmark_seal_fill,
+                  title: 'Get verified',
+                  subtitle: 'Apply for the verified badge',
+                  color: const Color(0xFF38BDF8),
+                  onTap: () => requestVerified(context, me)),
+              MenuRow(
+                  icon: CupertinoIcons.arrow_2_circlepath,
+                  title: 'Switch account',
+                  onTap: () => _go(SwitchAccountPage(me: me))),
+              MenuRow(
+                  icon: CupertinoIcons.lock_shield_fill,
+                  title: 'Change password',
+                  color: const Color(0xFFF5C542),
+                  onTap: () => changePasswordFlow(context, me)),
+              MenuRow(
+                  icon: CupertinoIcons.mail,
+                  title: 'Forgot password',
+                  subtitle: 'Send a reset email',
+                  onTap: () => forgotPasswordFlow(context)),
+              MenuRow(
+                  icon: CupertinoIcons.wrench_fill,
+                  title: 'Tools',
+                  subtitle: 'Password generator, username ideas, more',
+                  color: const Color(0xFF2DD4BF),
+                  onTap: () => _go(LumiToolsPage(me: me))),
+              MenuRow(
+                  icon: CupertinoIcons.square_arrow_right,
+                  title: 'Log out',
+                  color: const Color(0xFFFF6B6B),
+                  onTap: () async {
+                    final ok = await confirmDialog(context, 'Log out?',
+                        'Are you sure you want to log out?',
+                        action: 'Log out', destructive: true);
+                    if (ok) {
+                      try {
+                        await db.collection('users').doc(me.uid).set({
+                          'online': false,
+                          'lastSeen': FieldValue.serverTimestamp(),
+                        }, SetOptions(merge: true));
+                      } catch (_) {}
+                      await auth.signOut();
+                    }
+                  }),
+            ]),
+          ),
+          const SectionTitle('Sounds & more'),
+          GlowCard(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            child: SoundSettingsSection(me: me),
           ),
           const SectionTitle('Help'),
           GlowCard(
@@ -566,11 +643,11 @@ class _SettingsPageState extends State<SettingsPage> {
 }
 
 Color chatWallpaperColor([String? name]) => switch (name ?? prefString('chatWallpaper', def: 'Default')) {
-      'Midnight' => const Color(0xFF070B1E),
-      'Ocean' => const Color(0xFF062A3A),
-      'Sunset' => const Color(0xFF2E1226),
-      'Forest' => const Color(0xFF0B2417),
-      'Royal' => const Color(0xFF1D1033),
+     'Midnight' => const Color(0xFF070B1E),
+     'Ocean' => const Color(0xFF062A3A),
+     'Sunset' => const Color(0xFF2E1226),
+     'Forest' => const Color(0xFF0B2417),
+     'Royal' => const Color(0xFF1D1033),
       _ => bg,
     };
 
@@ -597,10 +674,10 @@ Future<void> changeUsernameFlow(BuildContext context, AppUser me) async {
     return;
   }
   final taken = await db
-      .collection('users')
-      .where('username', isEqualTo: name)
-      .limit(1)
-      .get();
+     .collection('users')
+     .where('username', isEqualTo: name)
+     .limit(1)
+     .get();
   if (taken.docs.isNotEmpty) {
     if (context.mounted) {
       showToast(context, 'Username already taken', error: true);
@@ -609,8 +686,8 @@ Future<void> changeUsernameFlow(BuildContext context, AppUser me) async {
   }
   try {
     await db.collection('users').doc(me.uid).update({
-      'username': name,
-      'usernameChangedAt': FieldValue.serverTimestamp(),
+     'username': name,
+     'usernameChangedAt': FieldValue.serverTimestamp(),
     });
     if (context.mounted) showToast(context, 'Username changed to @$name');
   } catch (e) {
@@ -631,7 +708,7 @@ Future<void> twoStepPinFlow(BuildContext context, AppUser me) async {
   final has = prefString('twoStepPinHash').isNotEmpty;
   if (has) {
     final ok = await lumiConfirm(context, 'Two-step PIN is ON',
-        'Remove it, or set a new PIN?',
+       'Remove it, or set a new PIN?',
         action: 'Remove PIN', destructive: true);
     if (ok) {
       await setPref('twoStepPinHash', '');
@@ -649,12 +726,12 @@ Future<void> twoStepPinFlow(BuildContext context, AppUser me) async {
     return;
   }
   await setPref('twoStepPinHash', pinHash(me.uid, pin));
-  if (context.mounted) showToast(context, 'Two-step PIN set 🔐');
+  if (context.mounted) showToast(context, 'Two-step PIN set ');
 }
 
 Future<void> deleteAccountFlow(BuildContext context, AppUser me) async {
   final ok = await lumiConfirm(context, 'Delete account?',
-      'Your profile will be permanently deleted and you will be logged out. This cannot be undone.',
+     'Your profile will be permanently deleted and you will be logged out. This cannot be undone.',
       action: 'Delete forever', destructive: true);
   if (!ok) return;
   try {
@@ -712,10 +789,10 @@ class _UserListSettingPageState extends State<UserListSettingPage> {
         stream: db.collection('users').snapshots(),
         builder: (context, snap) {
           final users = (snap.data?.docs ?? [])
-              .map(AppUser.fromDoc)
-              .where((u) => u.uid != widget.me.uid)
-              .toList()
-            ..sort((a, b) => a.name.compareTo(b.name));
+             .map(AppUser.fromDoc)
+             .where((u) => u.uid != widget.me.uid)
+             .toList()
+           ..sort((a, b) => a.name.compareTo(b.name));
           if (users.isEmpty) {
             return const EmptyState(
                 icon: CupertinoIcons.person_2,
@@ -761,23 +838,23 @@ class CloseFriendsEditPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: lumiAppBar(context, 'Close friends 💚'),
+      appBar: lumiAppBar(context, 'Close friends '),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: db
-            .collection('friendships')
-            .where('users', arrayContains: me.uid)
-            .snapshots(),
+           .collection('friendships')
+           .where('users', arrayContains: me.uid)
+           .snapshots(),
         builder: (context, fs) {
           final friendIds = <String>[
             for (final d in fs.data?.docs ?? [])
-              ...List<String>.from(d.data()['users'] ?? const [])
-                  .where((x) => x != me.uid),
+             ...List<String>.from(d.data()['users'] ?? const [])
+                 .where((x) => x != me.uid),
           ];
           return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: db
-                .collection('closeFriends')
-                .where('ownerUid', isEqualTo: me.uid)
-                .snapshots(),
+               .collection('closeFriends')
+               .where('ownerUid', isEqualTo: me.uid)
+               .snapshots(),
             builder: (context, cs) {
               final closeIds = <String>{
                 for (final d in cs.data?.docs ?? [])
@@ -826,18 +903,18 @@ class StarredMessagesPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: lumiAppBar(context, 'Starred messages ⭐'),
+      appBar: lumiAppBar(context, 'Starred messages '),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: db
-            .collection('starred')
-            .where('uid', isEqualTo: me.uid)
-            .snapshots(),
+           .collection('starred')
+           .where('uid', isEqualTo: me.uid)
+           .snapshots(),
         builder: (context, snap) {
           final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
               ((b.data()['createdAt'] as Timestamp?)
                           ?.millisecondsSinceEpoch ??
                       0)
-                  .compareTo((a.data()['createdAt'] as Timestamp?)
+                 .compareTo((a.data()['createdAt'] as Timestamp?)
                           ?.millisecondsSinceEpoch ??
                       0));
           if (docs.isEmpty) {
@@ -896,14 +973,14 @@ class SavedMessagesPage extends StatefulWidget {
 class _SavedMessagesPageState extends State<SavedMessagesPage> {
   final textC = TextEditingController();
   CollectionReference<Map<String, dynamic>> get ref => db
-      .collection('savedMessages')
-      .doc(widget.me.uid)
-      .collection('items');
+     .collection('savedMessages')
+     .doc(widget.me.uid)
+     .collection('items');
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: lumiAppBar(context, 'Saved messages 🔖'),
+      appBar: lumiAppBar(context, 'Saved messages '),
       body: Column(children: [
         Expanded(
           child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -913,7 +990,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
                   ((a.data()['createdAt'] as Timestamp?)
                               ?.millisecondsSinceEpoch ??
                           0)
-                      .compareTo((b.data()['createdAt'] as Timestamp?)
+                     .compareTo((b.data()['createdAt'] as Timestamp?)
                               ?.millisecondsSinceEpoch ??
                           0));
               if (docs.isEmpty) {
@@ -967,7 +1044,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
                   controller: textC,
                   style: const TextStyle(color: textMain),
                   decoration: inputDeco(
-                      'Write a note...', CupertinoIcons.bookmark),
+                     'Write a note...', CupertinoIcons.bookmark),
                 ),
               ),
               const SizedBox(width: 8),
@@ -977,8 +1054,8 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
                   if (t.isEmpty) return;
                   textC.clear();
                   await ref.add({
-                    'text': t,
-                    'createdAt': FieldValue.serverTimestamp(),
+                   'text': t,
+                   'createdAt': FieldValue.serverTimestamp(),
                   });
                 },
                 child: Container(
@@ -1016,13 +1093,13 @@ class ScheduledMessagesPage extends StatelessWidget {
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: db
-            .collection('scheduledMessages')
-            .where('fromUid', isEqualTo: me.uid)
-            .snapshots(),
+           .collection('scheduledMessages')
+           .where('fromUid', isEqualTo: me.uid)
+           .snapshots(),
         builder: (context, snap) {
           final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
               ((a.data()['sendAt'] as Timestamp?)?.millisecondsSinceEpoch ?? 0)
-                  .compareTo(
+                 .compareTo(
                       (b.data()['sendAt'] as Timestamp?)
                               ?.millisecondsSinceEpoch ??
                           0));
@@ -1047,7 +1124,7 @@ class ScheduledMessagesPage extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                  'To ${d.data()['toName'] ?? ''} • ${timeLabel(d.data()['sendAt'] as Timestamp?)}',
+                                 'To ${d.data()['toName'] ?? ''} • ${timeLabel(d.data()['sendAt'] as Timestamp?)}',
                                   style: const TextStyle(
                                       color: textMain,
                                       fontWeight: FontWeight.w800)),
@@ -1090,14 +1167,14 @@ Future<void> scheduleMessageFlow(BuildContext context, AppUser me,
         context: context, initialTime: TimeOfDay.now());
     if (time == null) return;
     await db.collection('scheduledMessages').add({
-      'fromUid': me.uid,
-      'fromName': me.name,
-      'toUid': toUid,
-      'toName': toName ?? '',
-      'text': text,
-      'sendAt': Timestamp.fromDate(
+     'fromUid': me.uid,
+     'fromName': me.name,
+     'toUid': toUid,
+     'toName': toName ?? '',
+     'text': text,
+     'sendAt': Timestamp.fromDate(
           DateTime(date.year, date.month, date.day, time.hour, time.minute)),
-      'createdAt': FieldValue.serverTimestamp(),
+     'createdAt': FieldValue.serverTimestamp(),
     });
     if (context.mounted) showToast(context, 'Message scheduled ⏰');
     return;
@@ -1105,9 +1182,9 @@ Future<void> scheduleMessageFlow(BuildContext context, AppUser me,
   final usersSnap = await db.collection('users').get();
   if (!context.mounted) return;
   final users = usersSnap.docs
-      .map(AppUser.fromDoc)
-      .where((u) => u.uid != me.uid && !u.banned)
-      .toList();
+     .map(AppUser.fromDoc)
+     .where((u) => u.uid != me.uid && !u.banned)
+     .toList();
   AppUser? picked;
   await lumiSheet<void>(context,
       title: 'Send to',
@@ -1153,13 +1230,13 @@ Future<void> scheduleMessageFlow(BuildContext context, AppUser me,
   final sendAt =
       DateTime(date.year, date.month, date.day, time.hour, time.minute);
   await db.collection('scheduledMessages').add({
-    'fromUid': me.uid,
-    'fromName': me.name,
-    'toUid': picked!.uid,
-    'toName': picked!.name,
-    'text': text,
-    'sendAt': Timestamp.fromDate(sendAt),
-    'createdAt': FieldValue.serverTimestamp(),
+   'fromUid': me.uid,
+   'fromName': me.name,
+   'toUid': picked!.uid,
+   'toName': picked!.name,
+   'text': text,
+   'sendAt': Timestamp.fromDate(sendAt),
+   'createdAt': FieldValue.serverTimestamp(),
   });
   if (context.mounted) showToast(context, 'Message scheduled ⏰');
 }
@@ -1168,9 +1245,9 @@ Future<void> scheduleMessageFlow(BuildContext context, AppUser me,
 Future<void> sendDueScheduledMessages(AppUser me) async {
   try {
     final snap = await db
-        .collection('scheduledMessages')
-        .where('fromUid', isEqualTo: me.uid)
-        .get();
+       .collection('scheduledMessages')
+       .where('fromUid', isEqualTo: me.uid)
+       .get();
     for (final d in snap.docs) {
       final sendAt = d.data()['sendAt'] as Timestamp?;
       if (sendAt == null || sendAt.toDate().isAfter(DateTime.now())) {
@@ -1185,24 +1262,24 @@ Future<void> sendDueScheduledMessages(AppUser me) async {
       final convRef =
           db.collection('conversations').doc(convIdFor(me.uid, toUid));
       await convRef.set({
-        'participants': [me.uid, toUid],
+       'participants': [me.uid, toUid],
       }, SetOptions(merge: true));
       final msg = await convRef.collection('messages').add({
-        'senderId': me.uid,
-        'senderName': me.name,
-        'text': text,
-        'type': 'text',
-        'imageUrl': '',
-        'audioUrl': '',
-        'durationSec': 0,
-        'seenBy': [me.uid],
-        'createdAt': FieldValue.serverTimestamp(),
+       'senderId': me.uid,
+       'senderName': me.name,
+       'text': text,
+       'type': 'text',
+       'imageUrl': '',
+       'audioUrl': '',
+       'durationSec': 0,
+       'seenBy': [me.uid],
+       'createdAt': FieldValue.serverTimestamp(),
       });
       await convRef.set({
-        'participants': [me.uid, toUid],
-        'lastMessage': text,
-        'lastTime': FieldValue.serverTimestamp(),
-        'unread': {toUid: FieldValue.increment(1), me.uid: 0},
+       'participants': [me.uid, toUid],
+       'lastMessage': text,
+       'lastTime': FieldValue.serverTimestamp(),
+       'unread': {toUid: FieldValue.increment(1), me.uid: 0},
       }, SetOptions(merge: true));
       pushNotify(toUid, me.name, text,
           data: {'type': 'chat', 'chatUid': me.uid},
@@ -1222,7 +1299,7 @@ class RemindersPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: lumiAppBar(context, 'Reminders 🔔'),
+      appBar: lumiAppBar(context, 'Reminders '),
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: accentColors.$1,
         icon: const Icon(CupertinoIcons.plus, color: Colors.white),
@@ -1257,13 +1334,13 @@ class RemindersPage extends StatelessWidget {
           final at =
               DateTime(date.year, date.month, date.day, time.hour, time.minute);
           await db.collection('reminders').add({
-            'uid': me.uid,
-            'text': text,
-            'remindAt': Timestamp.fromDate(at),
-            'done': false,
-            'createdAt': FieldValue.serverTimestamp(),
+           'uid': me.uid,
+           'text': text,
+           'remindAt': Timestamp.fromDate(at),
+           'done': false,
+           'createdAt': FieldValue.serverTimestamp(),
           });
-          if (context.mounted) showToast(context, 'Reminder set 🔔');
+          if (context.mounted) showToast(context, 'Reminder set ');
         },
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -1273,7 +1350,7 @@ class RemindersPage extends StatelessWidget {
           final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
               ((a.data()['remindAt'] as Timestamp?)?.millisecondsSinceEpoch ??
                       0)
-                  .compareTo((b.data()['remindAt'] as Timestamp?)
+                 .compareTo((b.data()['remindAt'] as Timestamp?)
                           ?.millisecondsSinceEpoch ??
                       0));
           if (docs.isEmpty) {
@@ -1317,7 +1394,7 @@ class RemindersPage extends StatelessWidget {
                                             ? TextDecoration.lineThrough
                                             : null)),
                                 Text(
-                                    '${due && !done ? 'Due • ' : ''}${timeLabel(at)}',
+                                   '${due && !done ? 'Due • ' : ''}${timeLabel(at)}',
                                     style: const TextStyle(
                                         color: textDim, fontSize: 12.5)),
                               ]),
@@ -1368,26 +1445,26 @@ class _GlobalMessageSearchPageState extends State<GlobalMessageSearchPage> {
       final convs = widget.convId != null
           ? [
               await db
-                  .collection('conversations')
-                  .doc(widget.convId)
-                  .get()
+                 .collection('conversations')
+                 .doc(widget.convId)
+                 .get()
             ]
           : (await db
-                  .collection('conversations')
-                  .where('participants', arrayContains: widget.me.uid)
-                  .get())
-              .docs;
+                 .collection('conversations')
+                 .where('participants', arrayContains: widget.me.uid)
+                 .get())
+             .docs;
       for (final c in convs) {
         final msgs = await c.reference
-            .collection('messages')
-            .orderBy('createdAt', descending: true)
-            .limit(200)
-            .get();
+           .collection('messages')
+           .orderBy('createdAt', descending: true)
+           .limit(200)
+           .get();
         for (final m in msgs.docs) {
           if ((m.data()['text'] ?? '')
-              .toString()
-              .toLowerCase()
-              .contains(query)) {
+             .toString()
+             .toLowerCase()
+             .contains(query)) {
             found.add((c.id, m.data()));
           }
         }
@@ -1413,7 +1490,7 @@ class _GlobalMessageSearchPageState extends State<GlobalMessageSearchPage> {
             onSubmitted: (_) => _search(),
             style: const TextStyle(color: textMain),
             decoration: inputDeco(
-                'Search in all chats, then press enter',
+               'Search in all chats, then press enter',
                 CupertinoIcons.search),
           ),
         ),
@@ -1469,7 +1546,7 @@ class PostInsightsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: lumiAppBar(context, 'Post insights 📊'),
+      appBar: lumiAppBar(context, 'Post insights '),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream:
             db.collection('posts').where('uid', isEqualTo: me.uid).snapshots(),
@@ -1477,7 +1554,7 @@ class PostInsightsPage extends StatelessWidget {
           final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
               ((b.data()['createdAt'] as Timestamp?)?.millisecondsSinceEpoch ??
                       0)
-                  .compareTo((a.data()['createdAt'] as Timestamp?)
+                 .compareTo((a.data()['createdAt'] as Timestamp?)
                           ?.millisecondsSinceEpoch ??
                       0));
           if (docs.isEmpty) {
@@ -1544,7 +1621,7 @@ class PostInsightsPage extends StatelessWidget {
                                       color: textMain,
                                       fontWeight: FontWeight.w700)),
                               Text(
-                                  '❤️ ${List.from(d.data()['likes'] ?? const []).length} • 💬 ${d.data()['commentsCount'] ?? 0} • 👁 ${(d.data()['views'] as num?)?.toInt() ?? 0}',
+                                 ' ${List.from(d.data()['likes'] ?? const []).length} •  ${d.data()['commentsCount'] ?? 0} •  ${(d.data()['views'] as num?)?.toInt() ?? 0}',
                                   style: const TextStyle(color: textDim)),
                             ]),
                       ),
@@ -1568,14 +1645,14 @@ class StoryInsightsPage extends StatelessWidget {
       appBar: lumiAppBar(context, 'Story insights'),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: db
-            .collection('stories')
-            .where('uid', isEqualTo: me.uid)
-            .snapshots(),
+           .collection('stories')
+           .where('uid', isEqualTo: me.uid)
+           .snapshots(),
         builder: (context, snap) {
           final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
               ((b.data()['createdAt'] as Timestamp?)?.millisecondsSinceEpoch ??
                       0)
-                  .compareTo((a.data()['createdAt'] as Timestamp?)
+                 .compareTo((a.data()['createdAt'] as Timestamp?)
                           ?.millisecondsSinceEpoch ??
                       0));
           if (docs.isEmpty) {
@@ -1597,8 +1674,8 @@ class StoryInsightsPage extends StatelessWidget {
                         child: Image.network(
                             (d.data()['mediaUrl'] ??
                                     d.data()['imageUrl'] ??
-                                    '')
-                                .toString(),
+                                   '')
+                               .toString(),
                             width: 54,
                             height: 54,
                             fit: BoxFit.cover,
@@ -1622,7 +1699,7 @@ class StoryInsightsPage extends StatelessWidget {
                                       color: textMain,
                                       fontWeight: FontWeight.w700)),
                               Text(
-                                  '👁 ${List.from(d.data()['viewers'] ?? const []).length} viewers • ❤️ ${List.from(d.data()['likes'] ?? const []).length} likes',
+                                 ' ${List.from(d.data()['viewers'] ?? const []).length} viewers •  ${List.from(d.data()['likes'] ?? const []).length} likes',
                                   style: const TextStyle(color: textDim)),
                             ]),
                       ),
@@ -1646,18 +1723,18 @@ class StoryArchivePage extends StatelessWidget {
       appBar: lumiAppBar(context, 'Story archive'),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: db
-            .collection('stories')
-            .where('uid', isEqualTo: me.uid)
-            .snapshots(),
+           .collection('stories')
+           .where('uid', isEqualTo: me.uid)
+           .snapshots(),
         builder: (context, snap) {
           final docs = (snap.data?.docs ?? []).where((d) {
             final exp = d.data()['expiresAt'] as Timestamp?;
             return exp != null && exp.toDate().isBefore(DateTime.now());
           }).toList()
-            ..sort((a, b) => ((b.data()['createdAt'] as Timestamp?)
+           ..sort((a, b) => ((b.data()['createdAt'] as Timestamp?)
                         ?.millisecondsSinceEpoch ??
                     0)
-                .compareTo((a.data()['createdAt'] as Timestamp?)
+               .compareTo((a.data()['createdAt'] as Timestamp?)
                         ?.millisecondsSinceEpoch ??
                     0));
           if (docs.isEmpty) {
@@ -1707,13 +1784,13 @@ class LoginActivityPage extends StatelessWidget {
       appBar: lumiAppBar(context, 'Login activity'),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: db
-            .collection('loginActivity')
-            .where('uid', isEqualTo: me.uid)
-            .snapshots(),
+           .collection('loginActivity')
+           .where('uid', isEqualTo: me.uid)
+           .snapshots(),
         builder: (context, snap) {
           final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
               ((b.data()['at'] as Timestamp?)?.millisecondsSinceEpoch ?? 0)
-                  .compareTo(
+                 .compareTo(
                       (a.data()['at'] as Timestamp?)?.millisecondsSinceEpoch ??
                           0));
           if (docs.isEmpty) {
@@ -1738,7 +1815,7 @@ class LoginActivityPage extends StatelessWidget {
                       Expanded(
                         child: Text(
                             (d.data()['device'] ?? 'Android device')
-                                .toString(),
+                               .toString(),
                             style: const TextStyle(
                                 color: textMain,
                                 fontWeight: FontWeight.w700)),
@@ -1762,17 +1839,17 @@ class HelpPage extends StatelessWidget {
   Widget build(BuildContext context) {
     const faqs = [
       ('How do I send a voice message?',
-          'Press and hold the mic button, slide left to cancel, slide up to lock, release to send. Tap also works.'),
+         'Press and hold the mic button, slide left to cancel, slide up to lock, release to send. Tap also works.'),
       ('Why did my message go to Message requests?',
-          'If you are not friends yet, the first message goes to their Message requests. They can Accept it there.'),
+         'If you are not friends yet, the first message goes to their Message requests. They can Accept it there.'),
       ('How do badges work?',
-          'Developer, Moderator, VIP, Premium and Verified badges are given by the admin.'),
+         'Developer, Moderator, VIP, Premium and Verified badges are given by the admin.'),
       ('How do I lock a chat?',
-          'Set a Chat lock PIN in Settings, then long-press a chat and tap Lock chat.'),
+         'Set a Chat lock PIN in Settings, then long-press a chat and tap Lock chat.'),
       ('Is my data private?',
-          'Chats are only readable by the people in them. Firestore rules block everyone else, even with the database link.'),
+         'Chats are only readable by the people in them. Firestore rules block everyone else, even with the database link.'),
       ('How do updates work?',
-          'When a new version is available, the app downloads it inside the app with a progress bar and opens the installer.'),
+         'When a new version is available, the app downloads it inside the app with a progress bar and opens the installer.'),
     ];
     return Scaffold(
       appBar: lumiAppBar(context, 'Help & FAQ'),
@@ -1842,7 +1919,7 @@ class AboutPage extends StatelessWidget {
                 style: TextStyle(color: textDim)),
             const SizedBox(height: 14),
             const Text(
-                'A premium chat & social app for friends — chats, calls, posts, stories, reels and more.',
+               'A premium chat & social app for friends — chats, calls, posts, stories, reels and more.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: textDim, height: 1.55)),
           ]),
@@ -1932,16 +2009,16 @@ class BirthdayBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final today =
-        '${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+       '${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
       stream: db
-          .collection('users')
-          .where('birthday', isEqualTo: today)
-          .snapshots(),
+         .collection('users')
+         .where('birthday', isEqualTo: today)
+         .snapshots(),
       builder: (context, snap) {
         final people = (snap.data?.docs ?? [])
-            .where((d) => d.id != me.uid)
-            .toList();
+           .where((d) => d.id != me.uid)
+           .toList();
         if (people.isEmpty) return const SizedBox.shrink();
         return Container(
           margin: const EdgeInsets.fromLTRB(18, 4, 18, 10),
@@ -1952,13 +2029,13 @@ class BirthdayBanner extends StatelessWidget {
             borderRadius: BorderRadius.circular(18),
           ),
           child: Row(children: [
-            const Text('🎂', style: TextStyle(fontSize: 22)),
+            const Icon(CupertinoIcons.gift_fill, color: Colors.white, size: 24),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
                 people.length == 1
-                    ? "Today is ${people.first.data()['name']}'s birthday! Send a wish 🎉"
-                    : '${people.length} friends have a birthday today! 🎉',
+                    ? "Today is ${people.first.data()['name']}'s birthday! Send a wish "
+                    : '${people.length} friends have a birthday today! ',
                 style: const TextStyle(
                     color: Colors.white, fontWeight: FontWeight.w700),
               ),
