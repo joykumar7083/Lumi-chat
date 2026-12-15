@@ -127,6 +127,8 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void initState() {
     super.initState();
+    textC.text = prefString(
+        'draft_${convIdFor(widget.me.uid, widget.other.uid)}');
     _ensureConversation();
   }
 
@@ -193,11 +195,13 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _setTyping(bool v) {
+    if (v && !prefBool('typingPrivacy')) return;
     _typing = v;
     convRef.update({'typing.${widget.me.uid}': v}).catchError((_) {});
   }
 
   void _onTextChanged(String v) {
+    setPref('draft_${convIdFor(widget.me.uid, widget.other.uid)}', v);
     if (v.trim().isNotEmpty && !_typing) _setTyping(true);
     _typingTimer?.cancel();
     _typingTimer = Timer(const Duration(seconds: 2), () {
@@ -214,7 +218,21 @@ class _ChatPageState extends State<ChatPage> {
       bool viewOnce = false}) async {
     final text = sticker ?? textC.text.trim();
     if (text.isEmpty && imageUrl == null && audioUrl == null) return;
+    if (type0IsText(sticker, imageUrl, audioUrl)) {
+      final bad = await bannedWords();
+      final lower = text.toLowerCase();
+      final hit = bad.where((w) => lower.contains(w)).toList();
+      if (hit.isNotEmpty) {
+        if (mounted) {
+          showToast(context,
+              'Message blocked: contains a banned word (${hit.first})',
+              error: true);
+        }
+        return;
+      }
+    }
     textC.clear();
+    setPref('draft_${convIdFor(widget.me.uid, widget.other.uid)}', '');
     _typingTimer?.cancel();
     if (_typing) _setTyping(false);
     final reply = replyData;
@@ -261,6 +279,9 @@ class _ChatPageState extends State<ChatPage> {
               .toString(),
         },
       'seenBy': [widget.me.uid],
+      if (prefDouble('disappearHours') > 0)
+        'expireAt': Timestamp.fromDate(DateTime.now()
+            .add(Duration(hours: prefDouble('disappearHours').round()))),
       'createdAt': FieldValue.serverTimestamp(),
     });
     final preview = viewOnce
@@ -359,30 +380,15 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _setNickname(String current) async {
-    final c = TextEditingController(text: current);
-    final ok = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (_) => CupertinoAlertDialog(
-        title: const Text('Set nickname'),
-        content: Padding(
-          padding: const EdgeInsets.only(top: 12),
-          child: CupertinoTextField(
-              controller: c, placeholder: 'Nickname (empty to clear)'),
-        ),
-        actions: [
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Save')),
-        ],
-      ),
-    );
-    if (ok == true) {
+    final t = await lumiTextDialog(context,
+        title: 'Set nickname',
+        initial: current,
+        hint: 'Nickname (empty to clear)',
+        action: 'Save');
+    if (t != null) {
       await convRef.set({
         'participants': [widget.me.uid, widget.other.uid],
-        'nicknames': {widget.me.uid: c.text.trim()},
+        'nicknames': {widget.me.uid: t.trim()},
       }, SetOptions(merge: true));
       if (mounted) showToast(context, 'Nickname saved');
     }
@@ -618,6 +624,72 @@ class _ChatPageState extends State<ChatPage> {
                                       ? 'Chat lock removed'
                                       : 'Chat locked 🔒');
                             }
+                          } else if (v == 'search') {
+                            Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                    builder: (_) => GlobalMessageSearchPage(
+                                        me: me, convId: convRef.id)));
+                          } else if (v == 'export') {
+                            final snap = await convRef
+                                .collection('messages')
+                                .orderBy('createdAt')
+                                .limit(500)
+                                .get();
+                            final buf = StringBuffer(
+                                'Lumi Chat export — ${other.name}\n\n');
+                            for (final d in snap.docs) {
+                              final m = d.data();
+                              buf.writeln(
+                                  '${m['senderName'] ?? ''}: ${(m['text'] ?? '').toString().isEmpty ? '[${m['type']}]' : m['text']}');
+                            }
+                            await Clipboard.setData(
+                                ClipboardData(text: buf.toString()));
+                            if (context.mounted) {
+                              showToast(context, 'Chat copied to clipboard');
+                            }
+                          } else if (v == 'schedule') {
+                            await scheduleMessageFlow(context, me,
+                                toUid: other.uid, toName: other.name);
+                          } else if (v == 'disappear') {
+                            final cur = prefDouble('disappearHours');
+                            final picked = await lumiSheet<int>(context,
+                                title: 'Disappearing messages',
+                                child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                  for (final h in [0, 1, 24, 168])
+                                    ListTile(
+                                      leading: Icon(
+                                          cur == h
+                                              ? CupertinoIcons
+                                                  .checkmark_circle_fill
+                                              : CupertinoIcons.timer,
+                                          color: accentColors.$1),
+                                      title: Text(
+                                          h == 0
+                                              ? 'Off'
+                                              : h == 1
+                                                  ? 'After 1 hour'
+                                                  : h == 24
+                                                      ? 'After 24 hours'
+                                                      : 'After 7 days',
+                                          style: const TextStyle(
+                                              color: textMain)),
+                                      onTap: () =>
+                                          Navigator.pop(context, h),
+                                    ),
+                                    ]));
+                            if (picked != null) {
+                              await setPref('disappearHours', picked);
+                              if (context.mounted) {
+                                showToast(
+                                    context,
+                                    picked == 0
+                                        ? 'Disappearing messages off'
+                                        : 'New messages will disappear');
+                              }
+                            }
                           } else if (v == 'report') {
                             await reportContent(context, me,
                                 type: 'user',
@@ -689,6 +761,22 @@ class _ChatPageState extends State<ChatPage> {
                                   style:
                                       const TextStyle(color: textMain))),
                           const PopupMenuItem(
+                              value: 'search',
+                              child: Text('Search in chat',
+                                  style: TextStyle(color: textMain))),
+                          const PopupMenuItem(
+                              value: 'export',
+                              child: Text('Export chat (copy)',
+                                  style: TextStyle(color: textMain))),
+                          const PopupMenuItem(
+                              value: 'schedule',
+                              child: Text('Schedule message',
+                                  style: TextStyle(color: textMain))),
+                          const PopupMenuItem(
+                              value: 'disappear',
+                              child: Text('Disappearing messages',
+                                  style: TextStyle(color: textMain))),
+                          const PopupMenuItem(
                               value: 'report',
                               child: Text('Report user',
                                   style: TextStyle(color: textMain))),
@@ -703,7 +791,37 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                 ],
               ),
-              body: Column(children: [
+              body: Container(
+                color: chatWallpaperColor(),
+                child: Column(children: [
+                if ((conv['pinnedText'] ?? '').toString().isNotEmpty)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 10),
+                    color: const Color(0xFF1C2340),
+                    child: Row(children: [
+                      Icon(CupertinoIcons.pin_fill,
+                          color: accentColors.$1, size: 17),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Text(
+                            'Pinned: ${conv['pinnedText']}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                color: textMain,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600)),
+                      ),
+                      GestureDetector(
+                        onTap: () => convRef.set(
+                            {'pinnedText': ''}, SetOptions(merge: true)),
+                        child: const Icon(CupertinoIcons.xmark,
+                            color: textDim, size: 17),
+                      ),
+                    ]),
+                  ),
                 if (vanishOn)
                   Container(
                     width: double.infinity,
@@ -755,7 +873,8 @@ class _ChatPageState extends State<ChatPage> {
                         final data = d.data();
                         final seenBy =
                             List<String>.from(data['seenBy'] ?? const []);
-                        if (data['senderId'] == other.uid &&
+                        if (prefBool('readReceipts') &&
+                            data['senderId'] == other.uid &&
                             !seenBy.contains(me.uid) &&
                             !_seenMarked.contains(d.id)) {
                           _seenMarked.add(d.id);
@@ -964,7 +1083,8 @@ class _ChatPageState extends State<ChatPage> {
                     );
                   },
                 ),
-              ]),
+                ]),
+              ),
             );
           },
         );
@@ -972,3 +1092,6 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 }
+
+bool type0IsText(String? sticker, String? imageUrl, String? audioUrl) =>
+    sticker == null && imageUrl == null && audioUrl == null;
