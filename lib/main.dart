@@ -59,8 +59,8 @@ part 'update_admin.dart';
 // PackageInfo (see loadRealVersion). Update prompts compare against
 // the REAL versionCode, so a stale constant can never cause a
 // same-version update prompt.
-const int appVersionCode = 20;
-const String appVersionName = '1.19.0';
+const int appVersionCode = 21;
+const String appVersionName = '1.20.0';
 int realVersionCode = appVersionCode;
 String realVersionName = appVersionName;
 
@@ -429,6 +429,12 @@ final _mailShared = <String, _SharedStream<_QuerySnap>>{};
 final _convShared = <String, _SharedStream<_QuerySnap>>{};
 final _groupShared = <String, _SharedStream<_QuerySnap>>{};
 final _friendReqShared = <String, _SharedStream<_QuerySnap>>{};
+final _followReqShared = <String, _SharedStream<_QuerySnap>>{};
+final _channelsShared = _SharedStream<_QuerySnap>(() => db
+    .collection('channels')
+    .orderBy('lastTime', descending: true)
+    .limit(50)
+    .snapshots());
 
 Stream<QuerySnapshot<Map<String, dynamic>>> usersStream() => _usersShared.stream;
 Stream<QuerySnapshot<Map<String, dynamic>>> postsStream() => _postsShared.stream;
@@ -473,6 +479,32 @@ Stream<QuerySnapshot<Map<String, dynamic>>> friendRequestsStream(String uid) =>
             .limit(100)
             .snapshots()))
         .stream;
+Stream<QuerySnapshot<Map<String, dynamic>>> followRequestsStream(String uid) =>
+    (_followReqShared[uid] ??= _SharedStream<_QuerySnap>(() => db
+            .collection('followRequests')
+            .where('toUid', isEqualTo: uid)
+            .limit(50)
+            .snapshots()))
+        .stream;
+Stream<QuerySnapshot<Map<String, dynamic>>> channelsStream() =>
+    _channelsShared.stream;
+
+/// Channel unread = followed channel posted after this phone last opened
+/// it (local pref, zero extra Firestore reads/writes).
+bool channelHasUnread(
+    String channelId, Map<String, dynamic> d, String uid) {
+  if (d['ownerUid'] == uid) return false;
+  if (!List<String>.from(d['followers'] ?? const []).contains(uid)) {
+    return false;
+  }
+  if ((d['lastMessage'] ?? '').toString().isEmpty) return false;
+  final t = (d['lastTime'] as Timestamp?)?.millisecondsSinceEpoch ?? 0;
+  return t > prefInt('channelSeen_$channelId');
+}
+
+void markChannelSeen(String channelId) =>
+    setPref('channelSeen_$channelId',
+        DateTime.now().millisecondsSinceEpoch);
 
 /// Server-side count (aggregation): billed per 1000 index entries,
 /// not per document, and opens no listener. Use for badge totals.
