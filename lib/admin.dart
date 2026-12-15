@@ -1467,7 +1467,7 @@ class AdminAppControl extends StatelessWidget {
             {bool def = false}) {
           final val = cfg[key] is bool ? cfg[key] as bool : def;
           return MenuRow(
-            icon: CupertinoIcons.switch_2,
+            icon: Icons.toggle_on,
             title: label,
             subtitle: sub,
             trailing: LumiSwitch(
