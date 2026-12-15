@@ -80,9 +80,8 @@ Future<void> handleNotificationData(Map<String, dynamic> data) async {
   final uid = auth.currentUser?.uid;
   if (nav == null || uid == null) return;
   try {
-    final meDoc = await db.collection('users').doc(uid).get();
-    if (!meDoc.exists) return;
-    final me = AppUser.fromDoc(meDoc);
+    final me = await cachedUser(uid);
+    if (me == null) return;
     final type = (data['type'] ?? '').toString();
     final postId = (data['postId'] ?? '').toString();
     if (type == 'collab_invite' && postId.isNotEmpty) {
@@ -135,9 +134,8 @@ Future<void> handleNotificationData(Map<String, dynamic> data) async {
     final otherUid =
         (data['chatUid'] ?? data['fromUid'] ?? '').toString();
     if (otherUid.isEmpty || otherUid == uid) return;
-    final otherDoc = await db.collection('users').doc(otherUid).get();
-    if (!otherDoc.exists) return;
-    final other = AppUser.fromDoc(otherDoc);
+    final other = await cachedUser(otherUid);
+    if (other == null) return;
     if (type == 'chat') {
       nav.push(MaterialPageRoute(
           builder: (_) => ChatPage(me: me, other: other)));
@@ -204,6 +202,8 @@ class NotificationBell extends StatelessWidget {
               stream: db
                  .collection('notifications')
                  .where('toUid', isEqualTo: me.uid)
+                 .where('read', isEqualTo: false)
+                 .limit(100)
                  .snapshots(),
               builder: (context, snap) {
                 final unread = (snap.data?.docs ?? [])
@@ -294,9 +294,8 @@ class NotificationsPage extends StatelessWidget {
     }
     final fromUid = (d['fromUid'] ?? '').toString();
     if (fromUid.isEmpty) return;
-    final userDoc = await db.collection('users').doc(fromUid).get();
-    if (!userDoc.exists || !context.mounted) return;
-    final other = AppUser.fromDoc(userDoc);
+    final other = await cachedUser(fromUid);
+    if (other == null || !context.mounted) return;
     Navigator.push(
       context,
       MaterialPageRoute(
@@ -325,6 +324,8 @@ class NotificationsPage extends StatelessWidget {
               final snap = await db
                  .collection('notifications')
                  .where('toUid', isEqualTo: me.uid)
+                 .where('read', isEqualTo: false)
+                 .limit(400)
                  .get();
               final batch = db.batch();
               for (final d in snap.docs) {
@@ -340,10 +341,7 @@ class NotificationsPage extends StatelessWidget {
         ],
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: db
-           .collection('notifications')
-           .where('toUid', isEqualTo: me.uid)
-           .snapshots(),
+        stream: notificationsStream(me.uid),
         builder: (context, snap) {
           if (!snap.hasData) {
             return const Center(
@@ -623,11 +621,9 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
 
   Future<void> _showViewers(List<String> viewerIds) async {
     timer?.cancel();
-    final users = <AppUser>[];
-    for (final id in viewerIds) {
-      final doc = await db.collection('users').doc(id).get();
-      if (doc.exists) users.add(AppUser.fromDoc(doc));
-    }
+    final fetched =
+        await Future.wait(viewerIds.take(50).map(cachedUser));
+    final users = <AppUser>[for (final u in fetched) if (u != null) u];
     if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
