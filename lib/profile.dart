@@ -7,98 +7,156 @@ part of 'main.dart';
 class CountsRow extends StatelessWidget {
   final String uid;
   final AppUser me;
-  const CountsRow({super.key, required this.uid, required this.me});
+  final AppUser? owner;
+  const CountsRow({super.key, required this.uid, required this.me, this.owner});
 
   Widget _count(BuildContext context, String label,
       Stream<QuerySnapshot<Map<String, dynamic>>> st,
-      Stream<List<String>> ids) {
+      Stream<List<String>> ids,
+      {required bool hideCount, required bool canOpen, int overrideCount = -1}) {
     return Expanded(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => Navigator.push(
-          context,
-          MaterialPageRoute(
-              builder: (_) =>
-                  UserListPage(title: label, me: me, idsStream: ids)),
-        ),
-        child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: st,
-          builder: (context, snap) => Column(
-            children: [
-              Text('${snap.data?.docs.length ?? 0}',
-                  style: const TextStyle(
-                      color: textMain,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w800)),
-              const SizedBox(height: 2),
-              Text(label,
-                  style: const TextStyle(color: textDim, fontSize: 12.5)),
-            ],
-          ),
-        ),
+        onTap: () {
+          if (!canOpen) {
+            showToast(context, 'This list is private');
+            return;
+          }
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (_) =>
+                    UserListPage(title: label, me: me, idsStream: ids)),
+          );
+        },
+        child: hideCount
+            ? Column(children: [
+                const Icon(CupertinoIcons.lock_fill,
+                    color: textDim, size: 19),
+                const SizedBox(height: 2),
+                Text(label,
+                    style: const TextStyle(color: textDim, fontSize: 12.5)),
+              ])
+            : StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: st,
+                builder: (context, snap) => Column(
+                  children: [
+                    Text(overrideCount >= 0 ? formatCount(overrideCount) : '${snap.data?.docs.length ?? 0}',
+                        style: const TextStyle(
+                            color: textMain,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800)),
+                    const SizedBox(height: 2),
+                    Text(label,
+                        style:
+                            const TextStyle(color: textDim, fontSize: 12.5)),
+                  ],
+                ),
+              ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      decoration: BoxDecoration(
-          color: card,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: const Color(0xFF232B4D))),
-      child: Row(
-        children: [
-          Expanded(child: PostCountStat(uid: uid)),
-          _count(
-              context,
-             'Friends',
-              db
-                 .collection('friendships')
-                 .where('users', arrayContains: uid)
-                 .snapshots(),
-              db
-                 .collection('friendships')
-                 .where('users', arrayContains: uid)
-                 .snapshots()
-                 .map((snap) => <String>[
-                        for (final d in snap.docs)
-                         ...(List<String>.from(d.data()['users'] ?? const [])
-                             .where((x) => x != uid)),
-                      ])),
-          _count(
-              context,
-             'Followers',
-              db
-                 .collection('follows')
-                 .where('followingUid', isEqualTo: uid)
-                 .snapshots(),
-              db
-                 .collection('follows')
-                 .where('followingUid', isEqualTo: uid)
-                 .snapshots()
-                 .map((snap) => <String>[
-                        for (final d in snap.docs)
-                          d.data()['followerUid'].toString()
-                      ])),
-          _count(
-              context,
-             'Following',
-              db
-                 .collection('follows')
-                 .where('followerUid', isEqualTo: uid)
-                 .snapshots(),
-              db
-                 .collection('follows')
-                 .where('followerUid', isEqualTo: uid)
-                 .snapshots()
-                 .map((snap) => <String>[
-                        for (final d in snap.docs)
-                          d.data()['followingUid'].toString()
-                      ])),
-        ],
-      ),
+    return StreamBuilder<AppUser?>(
+      stream: userStream(uid),
+      builder: (context, us) {
+        final o = us.data ?? owner;
+        return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+          stream: db.collection('follows').doc('${me.uid}_$uid').snapshots(),
+          builder: (context, fs) {
+            final iFollow = fs.data?.exists ?? false;
+            final isSelf = me.uid == uid;
+            final locked =
+                o != null && o.isPrivate && !isSelf && !me.isAdmin && !iFollow;
+            final vis = o?.listVisibility ?? 'everyone';
+            final canOpenList = isSelf ||
+                me.isAdmin ||
+                (!locked &&
+                    (vis == 'everyone' || (vis == 'followers' && iFollow)));
+            return Container(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              decoration: BoxDecoration(
+                  color: card,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: const Color(0xFF232B4D))),
+              child: Row(
+                children: [
+                  Expanded(
+                      child: locked
+                          ? const Column(children: [
+                              Icon(CupertinoIcons.lock_fill,
+                                  color: textDim, size: 19),
+                              SizedBox(height: 2),
+                              Text('Posts',
+                                  style: TextStyle(
+                                      color: textDim, fontSize: 12.5)),
+                            ])
+                          : PostCountStat(
+                              uid: uid,
+                              overrideCount: o?.displayPosts ?? -1)),
+                  _count(
+                      context,
+                      'Friends',
+                      db
+                          .collection('friendships')
+                          .where('users', arrayContains: uid)
+                          .snapshots(),
+                      db
+                          .collection('friendships')
+                          .where('users', arrayContains: uid)
+                          .snapshots()
+                          .map((snap) => <String>[
+                                for (final d in snap.docs)
+                                  ...(List<String>.from(
+                                          d.data()['users'] ?? const [])
+                                      .where((x) => x != uid)),
+                              ]),
+                      hideCount: locked,
+                      canOpen: canOpenList),
+                  _count(
+                      context,
+                      'Followers',
+                      db
+                          .collection('follows')
+                          .where('followingUid', isEqualTo: uid)
+                          .snapshots(),
+                      db
+                          .collection('follows')
+                          .where('followingUid', isEqualTo: uid)
+                          .snapshots()
+                          .map((snap) => <String>[
+                                for (final d in snap.docs)
+                                  d.data()['followerUid'].toString()
+                              ]),
+                      hideCount: locked,
+                      canOpen: canOpenList,
+                      overrideCount: o?.displayFollowers ?? -1),
+                  _count(
+                      context,
+                      'Following',
+                      db
+                          .collection('follows')
+                          .where('followerUid', isEqualTo: uid)
+                          .snapshots(),
+                      db
+                          .collection('follows')
+                          .where('followerUid', isEqualTo: uid)
+                          .snapshots()
+                          .map((snap) => <String>[
+                                for (final d in snap.docs)
+                                  d.data()['followingUid'].toString()
+                              ]),
+                      hideCount: locked,
+                      canOpen: canOpenList,
+                      overrideCount: o?.displayFollowing ?? -1),
+                ],
+              ),
+            );
+          },
+        );
+      },
     );
   }
 }
@@ -486,8 +544,14 @@ class UserProfilePage extends StatelessWidget {
               Center(child: NameWithBadge(user: u, fontSize: 23)),
               const SizedBox(height: 5),
               Center(
-                  child: Text('@${u.username} • ${lastSeenLabel(u)}',
-                      style: const TextStyle(color: textDim, fontSize: 14))),
+                  child: ValueListenableBuilder<Set<String>>(
+                valueListenable: blockedEitherUids,
+                builder: (context, blocked, _) => Text(
+                    blocked.contains(u.uid)
+                        ? '@${u.username}'
+                        : '@${u.username} • ${lastSeenLabel(u)}',
+                    style: const TextStyle(color: textDim, fontSize: 14)),
+              )),
               if (u.bio.isNotEmpty)...[
                 const SizedBox(height: 10),
                 Center(
@@ -520,12 +584,27 @@ class UserProfilePage extends StatelessWidget {
               ],
               MutualFriendsLabel(me: me, other: u),
               const SizedBox(height: 22),
-              CountsRow(uid: u.uid, me: me),
-              HighlightsRow(me: me, uid: u.uid),
-              if (u.songTitle.isNotEmpty || u.songUrl.isNotEmpty)...[
-                const SizedBox(height: 16),
-                SongCard(user: u),
-              ],
+              CountsRow(uid: u.uid, me: me, owner: u),
+              StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+                stream: db
+                    .collection('follows')
+                    .doc('${me.uid}_${u.uid}')
+                    .snapshots(),
+                builder: (context, fs) {
+                  final locked = u.isPrivate &&
+                      me.uid != u.uid &&
+                      !me.isAdmin &&
+                      !(fs.data?.exists ?? false);
+                  if (locked) return const SizedBox.shrink();
+                  return Column(children: [
+                    HighlightsRow(me: me, uid: u.uid),
+                    if (u.songTitle.isNotEmpty || u.songUrl.isNotEmpty)...[
+                      const SizedBox(height: 16),
+                      SongCard(user: u),
+                    ],
+                  ]);
+                },
+              ),
               const SizedBox(height: 18),
               RelationshipButtons(me: me, other: u),
               const SizedBox(height: 12),
