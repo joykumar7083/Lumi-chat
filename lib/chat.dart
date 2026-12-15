@@ -118,6 +118,7 @@ class _ChatPageState extends State<ChatPage> {
   bool _typing = false;
   bool _convReady = false;
   bool _vanish = false;
+  bool _hasText = false;
   final Set<String> _seenMarked = {};
 
   DocumentReference<Map<String, dynamic>> get convRef => db
@@ -129,6 +130,7 @@ class _ChatPageState extends State<ChatPage> {
     super.initState();
     textC.text = prefString(
        'draft_${convIdFor(widget.me.uid, widget.other.uid)}');
+    _hasText = textC.text.trim().isNotEmpty;
     _ensureConversation();
   }
 
@@ -204,6 +206,8 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _onTextChanged(String v) {
+    final has = v.trim().isNotEmpty;
+    if (has != _hasText && mounted) setState(() => _hasText = has);
     setPref('draft_${convIdFor(widget.me.uid, widget.other.uid)}', v);
     if (v.trim().isNotEmpty && !_typing) _setTyping(true);
     _typingTimer?.cancel();
@@ -235,6 +239,7 @@ class _ChatPageState extends State<ChatPage> {
       }
     }
     textC.clear();
+    if (mounted) setState(() => _hasText = false);
     setPref('draft_${convIdFor(widget.me.uid, widget.other.uid)}', '');
     _typingTimer?.cancel();
     if (_typing) _setTyping(false);
@@ -362,7 +367,7 @@ class _ChatPageState extends State<ChatPage> {
     } catch (_) {}
   }
 
-  Future<void> _imageTap({bool viewOnce = false}) async {
+  Future<void> _imageTap({bool viewOnce = false, bool camera = false}) async {
     if (uploadingImage) return;
     setState(() => uploadingImage = true);
     try {
@@ -370,7 +375,9 @@ class _ChatPageState extends State<ChatPage> {
           context,
          'Sending photo',
           (report) => pickAndUploadImage(
-              kind: ImageCropKind.chat, onProgress: report));
+              kind: ImageCropKind.chat,
+              source: camera ? ImageSource.camera : ImageSource.gallery,
+              onProgress: report));
       if (url != null && mounted) {
         await _send(imageUrl: url, viewOnce: viewOnce);
       }
@@ -459,13 +466,25 @@ class _ChatPageState extends State<ChatPage> {
                           children: [
                             Row(children: [
                               Flexible(
-                                child: Text(displayName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                        color: textMain,
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700)),
+                                child: nickname.isEmpty
+                                    ? NameWithBadge(user: other, fontSize: 16)
+                                    : Row(mainAxisSize: MainAxisSize.min, children: [
+                                        Flexible(
+                                          child: Text(displayName,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                  color: textMain,
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w700)),
+                                        ),
+                                        if (other.badge != 'none') ...[
+                                          const SizedBox(width: 6),
+                                          BadgePill(
+                                              badge: other.badge,
+                                              showName: other.showBadgeName),
+                                        ],
+                                      ]),
                               ),
                               if (streak > 0)...[
                                 const SizedBox(width: 6),
@@ -498,6 +517,17 @@ class _ChatPageState extends State<ChatPage> {
                         color: purple),
                     tooltip: 'Audio call',
                     onPressed: () => startAudioCall(context, me, other),
+                  ),
+                  IconButton(
+                    icon: const Icon(CupertinoIcons.info_circle,
+                        color: textMain),
+                    tooltip: 'Chat info',
+                    onPressed: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) =>
+                              ChatInfoPage(me: me, other: other)),
+                    ),
                   ),
                   StreamBuilder<bool>(
                     stream: blockedEitherStream(me.uid, other.uid),
@@ -878,6 +908,92 @@ class _ChatPageState extends State<ChatPage> {
                       ),
                     ]),
                   ),
+                if ((conv['requestStatus'] ?? 'accepted') == 'pending')
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                        color: card,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: const Color(0xFF2A3358))),
+                    child: conv['requestedBy'] == me.uid
+                        ? Row(children: [
+                            const Icon(CupertinoIcons.tray_fill,
+                                color: purple, size: 20),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                  'Request sent. ${other.name} can accept to chat and call with you.',
+                                  style: const TextStyle(color: textDim)),
+                            ),
+                          ])
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(children: [
+                                const Icon(CupertinoIcons.tray_fill,
+                                    color: purple, size: 20),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                      '${other.name} wants to message you. Accept to chat, voice and call.',
+                                      style: const TextStyle(
+                                          color: textMain,
+                                          fontWeight: FontWeight.w600)),
+                                ),
+                              ]),
+                              const SizedBox(height: 12),
+                              Row(children: [
+                                Expanded(
+                                  child: GradientButton(
+                                    label: 'Accept',
+                                    onTap: () => convRef.update(
+                                        {'requestStatus': 'accepted'}),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: GestureDetector(
+                                    onTap: () => convRef.update(
+                                        {'requestStatus': 'declined'}),
+                                    child: Container(
+                                      height: 54,
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                          color: card2,
+                                          borderRadius:
+                                              BorderRadius.circular(18)),
+                                      child: const Text('Decline',
+                                          style: TextStyle(
+                                              color: textMain,
+                                              fontWeight: FontWeight.w700)),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                GestureDetector(
+                                  onTap: () async {
+                                    await blockUser(me.uid, other.uid);
+                                    await convRef.update(
+                                        {'requestStatus': 'declined'});
+                                  },
+                                  child: Container(
+                                    width: 54,
+                                    height: 54,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                        color: const Color(0xFF3A1626),
+                                        borderRadius:
+                                            BorderRadius.circular(18)),
+                                    child: const Icon(CupertinoIcons.nosign,
+                                        color: Color(0xFFFF6B6B)),
+                                  ),
+                                ),
+                              ]),
+                            ],
+                          ),
+                  ),
                 Expanded(
                   child: !_convReady
                       ? const Center(
@@ -1040,92 +1156,112 @@ class _ChatPageState extends State<ChatPage> {
                     return SafeArea(
                       top: false,
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 6, 12, 10),
-                        child: Row(
-                          children: [
-                            GestureDetector(
-                              onTap: uploadingImage ? null : () => _imageTap(),
-                              onLongPress: uploadingImage
-                                  ? null
-                                  : () async {
-                                      final ok = await confirmDialog(
-                                          context,
-                                         'View once photo',
-                                         'The photo can be opened only once, then it disappears.',
-                                          action: 'Choose photo');
-                                      if (ok) _imageTap(viewOnce: true);
-                                    },
-                              child: Padding(
-                                padding: const EdgeInsets.all(8),
-                                child: uploadingImage
-                                    ? const SizedBox(
-                                        width: 22,
-                                        height: 22,
-                                        child: CircularProgressIndicator(
-                                            color: purple, strokeWidth: 2.5))
-                                    : const Icon(CupertinoIcons.photo_fill,
-                                        color: purple, size: 26),
+                        padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: card,
+                            borderRadius: BorderRadius.circular(28),
+                            border: Border.all(
+                                color: const Color(0xFF2A3358)),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 4, vertical: 2),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              IconButton(
+                                icon: const Icon(CupertinoIcons.camera_fill,
+                                    color: purple, size: 25),
+                                tooltip: 'Camera',
+                                onPressed: uploadingImage
+                                    ? null
+                                    : () => _imageTap(camera: true),
                               ),
-                            ),
-                            IconButton(
-                              icon: const Icon(CupertinoIcons.smiley_fill,
-                                  color: purple, size: 26),
-                              onPressed: () async {
-                                final sticker =
-                                    await showStickerPicker(context);
-                                if (sticker != null) {
-                                  await _send(sticker: sticker);
-                                }
-                              },
-                            ),
-                            VoiceRecordButton(
-                                onSend: (url, secs) =>
-                                    _send(audioUrl: url, durationSec: secs)),
-                            Expanded(
-                              child: TextField(
-                                controller: textC,
-                                onChanged: _onTextChanged,
-                                textInputAction: prefBool('enterToSend', def: false)
-                                    ? TextInputAction.send
-                                    : TextInputAction.newline,
-                                onSubmitted: prefBool('enterToSend', def: false)
-                                    ? (_) => _send()
-                                    : null,
-                                style: const TextStyle(color: textMain),
-                                minLines: 1,
-                                maxLines: 4,
-                                decoration: InputDecoration(
-                                  hintText: 'Type a message...',
-                                  hintStyle:
-                                      const TextStyle(color: textDim),
-                                  filled: true,
-                                  fillColor: card,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 18, vertical: 13),
-                                  border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(26),
-                                      borderSide: BorderSide.none),
+                              Expanded(
+                                child: TextField(
+                                  controller: textC,
+                                  onChanged: _onTextChanged,
+                                  textInputAction:
+                                      prefBool('enterToSend', def: false)
+                                          ? TextInputAction.send
+                                          : TextInputAction.newline,
+                                  onSubmitted:
+                                      prefBool('enterToSend', def: false)
+                                          ? (_) => _send()
+                                          : null,
+                                  style: const TextStyle(color: textMain),
+                                  minLines: 1,
+                                  maxLines: 4,
+                                  decoration: const InputDecoration(
+                                    hintText: 'Message...',
+                                    hintStyle: TextStyle(color: textDim),
+                                    border: InputBorder.none,
+                                    contentPadding: EdgeInsets.symmetric(
+                                        vertical: 12),
+                                  ),
                                 ),
                               ),
-                            ),
-                            const SizedBox(width: 8),
-                            GestureDetector(
-                              onTap: () => _send(),
-                              child: Container(
-                                width: 48,
-                                height: 48,
-                                decoration: const BoxDecoration(
-                                  gradient: LinearGradient(
-                                      colors: [purple, purple2]),
-                                  shape: BoxShape.circle,
+                              if (_hasText)
+                                TextButton(
+                                  onPressed: () => _send(),
+                                  child: const Text('Send',
+                                      style: TextStyle(
+                                          color: purple,
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 15)),
+                                )
+                              else ...[
+                                VoiceRecordButton(
+                                    onSend: (url, secs) => _send(
+                                        audioUrl: url, durationSec: secs)),
+                                GestureDetector(
+                                  onTap: uploadingImage
+                                      ? null
+                                      : () => _imageTap(),
+                                  onLongPress: uploadingImage
+                                      ? null
+                                      : () async {
+                                          final ok = await confirmDialog(
+                                              context,
+                                              'View once photo',
+                                              'The photo can be opened only once, then it disappears.',
+                                              action: 'Choose photo');
+                                          if (ok) _imageTap(viewOnce: true);
+                                        },
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(9),
+                                    child: uploadingImage
+                                        ? const SizedBox(
+                                            width: 22,
+                                            height: 22,
+                                            child: CircularProgressIndicator(
+                                                color: purple,
+                                                strokeWidth: 2.5))
+                                        : const Icon(CupertinoIcons.photo,
+                                            color: textMain, size: 25),
+                                  ),
                                 ),
-                                child: const Icon(
-                                    CupertinoIcons.paperplane_fill,
-                                    color: Colors.white,
-                                    size: 21),
-                              ),
-                            ),
-                          ],
+                                IconButton(
+                                  icon: const Icon(CupertinoIcons.smiley,
+                                      color: textMain, size: 25),
+                                  tooltip: 'Stickers',
+                                  onPressed: () async {
+                                    final sticker =
+                                        await showStickerPicker(context);
+                                    if (sticker != null) {
+                                      await _send(sticker: sticker);
+                                    }
+                                  },
+                                ),
+                                IconButton(
+                                  icon: const Icon(CupertinoIcons.heart,
+                                      color: textMain, size: 24),
+                                  tooltip: 'Like',
+                                  onPressed: () => _send(sticker: '\u2764\uFE0F'),
+                                ),
+                              ],
+                            ],
+                          ),
                         ),
                       ),
                     );
