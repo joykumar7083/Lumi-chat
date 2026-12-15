@@ -216,6 +216,123 @@ class _SettingsPageState extends State<SettingsPage> {
           GlowCard(
             padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
             child: Column(children: [
+              StreamBuilder<AppUser?>(
+                stream: userStream(me.uid),
+                builder: (context, snap) {
+                  final u = snap.data ?? me;
+                  return Column(children: [
+                    MenuRow(
+                      icon: CupertinoIcons.lock_fill,
+                      title: 'Private account',
+                      subtitle: u.isPrivate
+                          ? 'Only approved followers see your posts, stories and lists'
+                          : 'Anyone can see your posts and follow you',
+                      color: const Color(0xFFEC4899),
+                      trailing: LumiSwitch(
+                        value: u.isPrivate,
+                        onChanged: (v) async {
+                          if (v) {
+                            final ok = await confirmDialog(
+                                context,
+                                'Make account private?',
+                                'New followers will need your approval. Your posts, stories and follower lists will be hidden from people who do not follow you.',
+                                action: 'Make private');
+                            if (!ok) return;
+                          }
+                          await db.collection('users').doc(me.uid).update(
+                              {'isPrivate': v});
+                          if (!v) {
+                            // Going public approves pending follow requests.
+                            final reqs = await db
+                                .collection('followRequests')
+                                .where('toUid', isEqualTo: me.uid)
+                                .get();
+                            if (reqs.docs.isNotEmpty) {
+                              final batch = db.batch();
+                              for (final r in reqs.docs) {
+                                final from =
+                                    r.data()['fromUid'].toString();
+                                batch.set(
+                                    db
+                                        .collection('follows')
+                                        .doc('${from}_${me.uid}'),
+                                    {
+                                      'followerUid': from,
+                                      'followingUid': me.uid,
+                                      'createdAt':
+                                          FieldValue.serverTimestamp(),
+                                    });
+                                batch.delete(r.reference);
+                              }
+                              await batch.commit();
+                            }
+                          }
+                          if (context.mounted) {
+                            showToast(context,
+                                v ? 'Account is now private' : 'Account is now public');
+                          }
+                        },
+                      ),
+                    ),
+                    MenuRow(
+                      icon: CupertinoIcons.person_2_fill,
+                      title: 'Follower list visibility',
+                      subtitle: switch (u.listVisibility) {
+                        'only_me' => 'Only me',
+                        'followers' => 'Followers only',
+                        _ => 'Everyone',
+                      },
+                      color: purple,
+                      onTap: () async {
+                        await lumiSheet<void>(context,
+                            title: 'Follower list visibility',
+                            child: Column(children: [
+                              for (final o in const [
+                                ('everyone', 'Everyone',
+                                    'Anyone can see your follower and following lists'),
+                                ('followers', 'Followers only',
+                                    'Only people who follow you can see the lists'),
+                                ('only_me', 'Only me',
+                                    'Nobody else can see your lists'),
+                              ])
+                                MenuRow(
+                                    icon: CupertinoIcons.eye_fill,
+                                    title: o.$2,
+                                    subtitle: o.$3,
+                                    trailing: u.listVisibility == o.$1
+                                        ? const Icon(
+                                            CupertinoIcons.checkmark,
+                                            color: purple)
+                                        : null,
+                                    onTap: () async {
+                                      await db
+                                          .collection('users')
+                                          .doc(me.uid)
+                                          .update({
+                                        'followerListVisibility': o.$1
+                                      });
+                                      if (context.mounted) {
+                                        Navigator.pop(context);
+                                        showToast(context,
+                                            'Follower list: ${o.$2}');
+                                      }
+                                    }),
+                            ]));
+                      },
+                    ),
+                    if (me.isAdmin)
+                      MenuRow(
+                        icon: CupertinoIcons.person_2_fill,
+                        title: 'Display counts (admin)',
+                        subtitle: u.displayFollowers >= 0
+                            ? 'Followers shown as ${formatCount(u.displayFollowers)}'
+                            : 'Set shown follower / following / post counts',
+                        color: const Color(0xFFF5C542),
+                        onTap: () => showDisplayCountsDialog(context, u),
+                      ),
+                  ]);
+                },
+              ),
               _toggle('activityStatus', 'Activity status',
                  'Show when you are online', CupertinoIcons.circle_fill,
                   color: const Color(0xFF22C55E)),
