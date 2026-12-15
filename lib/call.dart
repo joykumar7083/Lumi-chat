@@ -36,6 +36,60 @@ String callDurationLabel(int seconds) {
   return '$m:$s';
 }
 
+/// Instagram-style duration words for call history: 2m 35s / 45s / 1h 2m.
+String callDurationWords(int seconds) {
+  if (seconds < 60) return '${seconds}s';
+  final h = seconds ~/ 3600;
+  final m = (seconds % 3600) ~/ 60;
+  final sec = seconds % 60;
+  if (h > 0) return '${h}h ${m}m';
+  return sec == 0 ? '${m}m' : '${m}m ${sec}s';
+}
+
+/// Write/update the call-history system message in chat (deterministic
+/// id = callId, so caller/callee writes never duplicate).
+Future<void> logCallHistory({
+  required String callId,
+  required AppUser caller,
+  required String calleeUid,
+  required String status, // ended/missed/declined
+  required int durationSec,
+}) async {
+  final text = status == 'missed'
+      ? 'Missed audio call'
+      : status == 'declined'
+          ? 'Audio call declined'
+          : durationSec > 0
+              ? 'Audio call ended \u2022 ${callDurationWords(durationSec)}'
+              : 'Audio call ended';
+  try {
+    final convRef = db
+        .collection('conversations')
+        .doc(convIdFor(caller.uid, calleeUid));
+    await convRef.set({
+      'participants': [caller.uid, calleeUid],
+    }, SetOptions(merge: true));
+    await convRef.collection('messages').doc('call_$callId').set({
+      'senderId': caller.uid,
+      'senderName': caller.name,
+      'text': text,
+      'type': 'call',
+      'callId': callId,
+      'callStatus': status,
+      'imageUrl': '',
+      'audioUrl': '',
+      'durationSec': durationSec,
+      'seenBy': [caller.uid],
+      'createdAt': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+    await convRef.set({
+      'participants': [caller.uid, calleeUid],
+      'lastMessage': text,
+      'lastTime': FieldValue.serverTimestamp(),
+    }, SetOptions(merge: true));
+  } catch (_) {}
+}
+
 /// Start an audio call. Blocked users and message-request-pending
 /// users cannot call until the request is accepted / they are friends.
 Future<void> startAudioCall(
@@ -48,15 +102,22 @@ Future<void> startAudioCall(
     return;
   }
   try {
-    final iBlocked = await db
-       .collection('blockedUsers')
-       .doc('${me.uid}_${other.uid}')
-       .get();
-    final theyBlocked = await db
-       .collection('blockedUsers')
-       .doc('${other.uid}_${me.uid}')
-       .get();
-    if (iBlocked.exists || theyBlocked.exists) {
+    // Missing docs used to throw permission-denied under old rules and
+    // kill every call from new/non-friend accounts. Treat any read
+    // failure as "not blocked / not friends" instead of failing.
+    Future<bool> docExists(String col, String id) async {
+      try {
+        return (await db.collection(col).doc(id).get()).exists;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    final iBlocked =
+        await docExists('blockedUsers', '${me.uid}_${other.uid}');
+    final theyBlocked =
+        await docExists('blockedUsers', '${other.uid}_${me.uid}');
+    if (iBlocked || theyBlocked) {
       if (context.mounted) {
         showToast(context, 'You cannot call this user', error: true);
       }
@@ -65,19 +126,22 @@ Future<void> startAudioCall(
     // Admin is always callable; friends are always callable even if an
     // old conversation doc still says requestStatus=pending (legacy bug
     // that blocked old accounts from calling anyone).
-    final friendship = await db
-       .collection('friendships')
-       .doc(convIdFor(me.uid, other.uid))
-       .get();
-    final exempt = me.isAdmin || other.isAdmin || friendship.exists;
+    final isFriend =
+        await docExists('friendships', convIdFor(me.uid, other.uid));
+    final exempt = me.isAdmin || other.isAdmin || isFriend;
     if (!exempt) {
-      final conv = await db
-         .collection('conversations')
-         .doc(convIdFor(me.uid, other.uid))
-         .get();
-      final status =
-          (conv.data()?['requestStatus'] ?? 'accepted').toString();
-      if (!conv.exists || status == 'pending' || status == 'declined') {
+      Map<String, dynamic>? convData;
+      var convExists = false;
+      try {
+        final conv = await db
+            .collection('conversations')
+            .doc(convIdFor(me.uid, other.uid))
+            .get();
+        convExists = conv.exists;
+        convData = conv.data();
+      } catch (_) {}
+      final status = (convData?['requestStatus'] ?? 'accepted').toString();
+      if (!convExists || status == 'pending' || status == 'declined') {
         if (context.mounted) {
           showToast(context,
              'Only friends can call. Send a friend request first.',
@@ -114,7 +178,8 @@ Future<void> startAudioCall(
     );
   } catch (e) {
     if (context.mounted) {
-      showToast(context, 'Could not start call', error: true);
+      showToast(context, 'Could not start call: ${friendlyError(e)}',
+          error: true);
     }
   }
 }
@@ -246,10 +311,17 @@ class _IncomingCallPageState extends State<IncomingCallPage> {
     _done = true;
     try {
       await db.collection('calls').doc(widget.callId).update({
-       'status': 'rejected',
-       'endedAt': FieldValue.serverTimestamp(),
+        'status': 'rejected',
+        'durationSec': 0,
+        'endedAt': FieldValue.serverTimestamp(),
       });
     } catch (_) {}
+    await logCallHistory(
+        callId: widget.callId,
+        caller: widget.caller,
+        calleeUid: widget.me.uid,
+        status: 'declined',
+        durationSec: 0);
     if (mounted) Navigator.pop(context);
   }
 
@@ -498,20 +570,18 @@ class _CallPageState extends State<CallPage> {
         } else if (status == 'rejected') {
           await _finish(
               status: null,
-              logText: 'Audio call • Declined',
+              logText: 'declined',
               pop: true,
               toast: 'Call declined');
         } else if (status == 'ended') {
           await _finish(
               status: null,
-              logText: _connected
-                  ? 'Audio call • ${callDurationLabel(_seconds)}'
-                  : 'Audio call • Ended',
+logText: 'ended',
               pop: true);
         } else if (status == 'missed') {
           await _finish(
               status: null,
-              logText: 'Missed audio call',
+              logText: 'missed',
               pop: true);
         }
       }, onError: (_) {});
@@ -526,7 +596,7 @@ class _CallPageState extends State<CallPage> {
           if (_finished || _connected) return;
           await _finish(
               status: 'missed',
-              logText: 'Missed audio call',
+              logText: 'missed',
               pop: true,
               toast: 'No answer');
         });
@@ -593,33 +663,15 @@ class _CallPageState extends State<CallPage> {
   }
 
   /// Caller writes the call-history system message in chat (once).
-  Future<void> _logCall(String text) async {
+  Future<void> _logCall(String status) async {
     if (!widget.isCaller || _logged) return;
     _logged = true;
-    try {
-      final convRef = db
-         .collection('conversations')
-         .doc(convIdFor(widget.me.uid, widget.other.uid));
-      await convRef.set({
-       'participants': [widget.me.uid, widget.other.uid],
-      }, SetOptions(merge: true));
-      await convRef.collection('messages').add({
-       'senderId': widget.me.uid,
-       'senderName': widget.me.name,
-       'text': text,
-       'type': 'call',
-       'imageUrl': '',
-       'audioUrl': '',
-       'durationSec': _seconds,
-       'seenBy': [widget.me.uid],
-       'createdAt': FieldValue.serverTimestamp(),
-      });
-      await convRef.set({
-       'participants': [widget.me.uid, widget.other.uid],
-       'lastMessage': text,
-       'lastTime': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
-    } catch (_) {}
+    await logCallHistory(
+        callId: widget.callId,
+        caller: widget.me,
+        calleeUid: widget.other.uid,
+        status: status,
+        durationSec: _connected ? _seconds : 0);
   }
 
   Future<void> _finish({
@@ -636,8 +688,9 @@ class _CallPageState extends State<CallPage> {
     if (status != null) {
       try {
         await _callRef.update({
-         'status': status,
-         'endedAt': FieldValue.serverTimestamp(),
+          'status': status,
+          'durationSec': _connected ? _seconds : 0,
+          'endedAt': FieldValue.serverTimestamp(),
         });
       } catch (_) {}
     }
@@ -668,9 +721,7 @@ class _CallPageState extends State<CallPage> {
   Future<void> _endCall() async {
     await _finish(
       status: 'ended',
-      logText: _connected
-          ? 'Audio call • ${callDurationLabel(_seconds)}'
-          : 'Audio call • Ended',
+logText: 'ended',
       pop: true,
     );
   }
