@@ -155,9 +155,9 @@ Future<void> handleNotificationAction(
   try {
     final meUid = auth.currentUser?.uid;
     if (meUid == null) return;
-    final meDoc = await db.collection('users').doc(meUid).get();
-    final meName = (meDoc.data()?['name'] ?? 'Me').toString();
-    final mePhoto = (meDoc.data()?['photoUrl'] ?? '').toString();
+    final meUser = await cachedUser(meUid);
+    final meName = meUser?.name ?? 'Me';
+    final mePhoto = meUser?.photoUrl ?? '';
     final isGroup = data['type'] == 'group';
     final groupId = (data['groupId'] ?? '').toString();
     final otherUid =
