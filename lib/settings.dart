@@ -1268,7 +1268,7 @@ Future<void> sendDueScheduledMessages(AppUser me) async {
       final convRef =
           db.collection('conversations').doc(convIdFor(me.uid, toUid));
       await convRef.set({
-       'participants': [me.uid, toUid],
+       'participants': sortedPair(me.uid, toUid),
       }, SetOptions(merge: true));
       final msg = await convRef.collection('messages').add({
        'senderId': me.uid,
@@ -1282,7 +1282,7 @@ Future<void> sendDueScheduledMessages(AppUser me) async {
        'createdAt': FieldValue.serverTimestamp(),
       });
       await convRef.set({
-       'participants': [me.uid, toUid],
+       'participants': sortedPair(me.uid, toUid),
        'lastMessage': text,
        'lastTime': FieldValue.serverTimestamp(),
        'unread': {toUid: FieldValue.increment(1), me.uid: 0},
