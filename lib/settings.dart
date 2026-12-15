@@ -617,7 +617,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           'lastSeen': FieldValue.serverTimestamp(),
                         }, SetOptions(merge: true));
                       } catch (_) {}
-                      await auth.signOut();
+                      await lumiSignOut();
                     }
                   }),
             ]),
@@ -745,7 +745,7 @@ Future<void> deleteAccountFlow(BuildContext context, AppUser me) async {
     try {
       await auth.currentUser?.delete();
     } catch (_) {
-      await auth.signOut();
+      await lumiSignOut();
     }
     if (context.mounted) {
       Navigator.of(context).popUntil((r) => r.isFirst);
@@ -1996,7 +1996,7 @@ class _TwoStepPinPageState extends State<TwoStepPinPage> {
             ),
             const SizedBox(height: 12),
             TextButton(
-              onPressed: () => auth.signOut(),
+              onPressed: () => lumiSignOut(),
               child: const Text('Log out instead',
                   style: TextStyle(color: textDim)),
             ),
