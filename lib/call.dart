@@ -212,9 +212,9 @@ Future<bool> openIncomingCallFromPush(Map<String, dynamic> data,
     final blocked =
         await db.collection('blockedUsers').doc('${uid}_$callerId').get();
     if (blocked.exists) return false;
-    final meDoc = await db.collection('users').doc(uid).get();
-    final callerDoc = await db.collection('users').doc(callerId).get();
-    if (!meDoc.exists || !callerDoc.exists) return false;
+    final meUser = await cachedUser(uid);
+    final callerUser = await cachedUser(callerId);
+    if (meUser == null || callerUser == null) return false;
     final nav = navigatorKey.currentState;
     if (nav == null) return false;
     shownCallIds.add(callId);
@@ -222,13 +222,13 @@ Future<bool> openIncomingCallFromPush(Map<String, dynamic> data,
     nav.push(MaterialPageRoute(
         builder: (_) => accept
             ? CallPage(
-                me: AppUser.fromDoc(meDoc),
-                other: AppUser.fromDoc(callerDoc),
+                me: meUser,
+                other: callerUser,
                 callId: callId,
                 isCaller: false)
             : IncomingCallPage(
-                me: AppUser.fromDoc(meDoc),
-                caller: AppUser.fromDoc(callerDoc),
+                me: meUser,
+                caller: callerUser,
                 callId: callId)));
     return true;
   } catch (_) {
@@ -269,6 +269,8 @@ class _IncomingCallWatcherState extends State<IncomingCallWatcher> {
     _sub = db
        .collection('calls')
        .where('calleeId', isEqualTo: widget.me.uid)
+       .where('status', isEqualTo: 'ringing')
+       .limit(5)
        .snapshots()
        .listen((snap) {
       for (final d in snap.docs) {
@@ -308,9 +310,8 @@ class _IncomingCallWatcherState extends State<IncomingCallWatcher> {
            .update({'status': 'rejected'});
         return;
       }
-      final callerDoc = await db.collection('users').doc(callerId).get();
-      if (!callerDoc.exists) return;
-      final caller = AppUser.fromDoc(callerDoc);
+      final caller = await cachedUser(callerId);
+      if (caller == null) return;
       final nav = navigatorKey.currentState;
       if (nav == null) return;
       await cancelCallNotification();
