@@ -448,7 +448,7 @@ class _ChatPageState extends State<ChatPage> {
                     context,
                     MaterialPageRoute(
                         builder: (_) =>
-                            UserProfilePage(me: me, other: other)),
+                            ChatInfoPage(me: me, other: other)),
                   ),
                   child: Row(children: [
                     Avatar(user: other, size: 40),
@@ -507,7 +507,14 @@ class _ChatPageState extends State<ChatPage> {
                         icon: const Icon(Icons.more_vert, color: textMain),
                         color: card2,
                         onSelected: (v) async {
-                          if (v == 'profile') {
+                          if (v == 'info') {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) => ChatInfoPage(
+                                      me: me, other: other)),
+                            );
+                          } else if (v == 'profile') {
                             Navigator.push(
                               context,
                               MaterialPageRoute(
@@ -738,6 +745,10 @@ class _ChatPageState extends State<ChatPage> {
                           }
                         },
                         itemBuilder: (_) => [
+                          const PopupMenuItem(
+                              value: 'info',
+                              child: Text('Chat info',
+                                  style: TextStyle(color: textMain))),
                           const PopupMenuItem(
                               value: 'profile',
                               child: Text('View profile',
