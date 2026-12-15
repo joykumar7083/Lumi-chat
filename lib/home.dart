@@ -72,10 +72,9 @@ class _HomePageState extends State<HomePage> {
                                     var total = 0;
                                     for (final d in cs.data?.docs ?? []) {
                                       final st = (d.data()['requestStatus'] ??
-                                             'accepted')
-                                         .toString();
+                                              'accepted')
+                                          .toString();
                                       if (st == 'declined') continue;
-                                      // Incoming message requests count too.
                                       if (st == 'pending' &&
                                           d.data()['requestedBy'] != me.uid) {
                                         total += 1;
@@ -83,7 +82,7 @@ class _HomePageState extends State<HomePage> {
                                       total += (((d.data()['unread']
                                                   as Map?)?[me.uid] ??
                                               0) as num)
-                                         .toInt();
+                                          .toInt();
                                     }
                                     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                                       stream: groupsStream(me.uid),
@@ -93,23 +92,26 @@ class _HomePageState extends State<HomePage> {
                                           gt += (((d.data()['unread']
                                                       as Map?)?[me.uid] ??
                                                   0) as num)
-                                             .toInt();
+                                              .toInt();
                                         }
-                                        if (gt <= 0) {
-                                          return const SizedBox.shrink();
-                                        }
-                                        return Container(
-                                          padding: const EdgeInsets.symmetric(
-                                              horizontal: 6, vertical: 1.5),
-                                          decoration: BoxDecoration(
-                                              color: const Color(0xFFEC4899),
-                                              borderRadius:
-                                                  BorderRadius.circular(12)),
-                                          child: Text(gt > 99 ? '99+' : '$gt',
-                                              style: const TextStyle(
-                                                  color: Colors.white,
-                                                  fontSize: 10.5,
-                                                  fontWeight: FontWeight.w800)),
+                                        return ValueListenableBuilder<
+                                            Map<String, dynamic>>(
+                                          valueListenable: appPrefs,
+                                          builder: (context, _, __) =>
+                                              StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                                            stream: channelsStream(),
+                                            builder: (context, chs) {
+                                              var ct = gt;
+                                              for (final d
+                                                  in chs.data?.docs ?? []) {
+                                                if (channelHasUnread(
+                                                    d.id, d.data(), me.uid)) {
+                                                  ct += 1;
+                                                }
+                                              }
+                                              return CountDot(count: ct);
+                                            },
+                                          ),
                                         );
                                       },
                                     );
@@ -122,25 +124,13 @@ class _HomePageState extends State<HomePage> {
                                 top: -7,
                                 child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                                   stream: friendRequestsStream(me.uid),
-                                  builder: (context, rs) {
-                                    final count = rs.data?.docs.length ?? 0;
-                                    if (count <= 0) {
-                                      return const SizedBox.shrink();
-                                    }
-                                    return Container(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 6, vertical: 1.5),
-                                      decoration: BoxDecoration(
-                                          color: const Color(0xFFEC4899),
-                                          borderRadius:
-                                              BorderRadius.circular(12)),
-                                      child: Text(count > 99 ? '99+' : '$count',
-                                          style: const TextStyle(
-                                              color: Colors.white,
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w800)),
-                                    );
-                                  },
+                                  builder: (context, rs) =>
+                                      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                                    stream: followRequestsStream(me.uid),
+                                    builder: (context, fs) => CountDot(
+                                        count: (rs.data?.docs.length ?? 0) +
+                                            (fs.data?.docs.length ?? 0)),
+                                  ),
                                 ),
                               ),
                             if (i == 4)
@@ -218,6 +208,7 @@ class ChatListPage extends StatefulWidget {
 
 class _ChatListPageState extends State<ChatListPage> {
   String? dismissedAnnouncement;
+  final Set<String> _deliveredAcked = {};
 
   @override
   Widget build(BuildContext context) {
@@ -356,14 +347,42 @@ class _ChatListPageState extends State<ChatListPage> {
                               color: textMain,
                               fontSize: 17,
                               fontWeight: FontWeight.w700)),
-                      subtitle: Text((d['lastMessage'] ?? '').toString(),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              color: textDim,
-                              fontWeight: unread > 0
-                                  ? FontWeight.w700
-                                  : FontWeight.w400)),
+                      subtitle: Row(children: [
+                        if (d['lastSenderId'] == me.uid) ...[
+                          TickIcon(
+                            delivered: List<String>.from(
+                                        d['lastDeliveredTo'] ?? const [])
+                                    .where((id) => id != me.uid)
+                                    .length >=
+                                ((List<String>.from(
+                                                d['members'] ?? const [])
+                                            .length -
+                                        1)
+                                    .clamp(1, 9999)),
+                            blue: List<String>.from(
+                                        d['lastSeenBy'] ?? const [])
+                                    .where((id) => id != me.uid)
+                                    .length >=
+                                ((List<String>.from(
+                                                d['members'] ?? const [])
+                                            .length -
+                                        1)
+                                    .clamp(1, 9999)),
+                            size: 14,
+                          ),
+                          const SizedBox(width: 5),
+                        ],
+                        Expanded(
+                          child: Text((d['lastMessage'] ?? '').toString(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  color: textDim,
+                                  fontWeight: unread > 0
+                                      ? FontWeight.w700
+                                      : FontWeight.w400)),
+                        ),
+                      ]),
                       trailing: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.end,
@@ -372,19 +391,7 @@ class _ChatListPageState extends State<ChatListPage> {
                               style: const TextStyle(
                                   color: textDim, fontSize: 12)),
                           const SizedBox(height: 5),
-                          if (unread > 0)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 7, vertical: 2),
-                              decoration: BoxDecoration(
-                                  color: purple,
-                                  borderRadius: BorderRadius.circular(12)),
-                              child: Text('$unread',
-                                  style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700)),
-                            ),
+                          CountDot(count: unread.toInt()),
                         ],
                       ),
                       onTap: () async {
@@ -440,6 +447,32 @@ class _ChatListPageState extends State<ChatListPage> {
                     return (tb?.millisecondsSinceEpoch ?? 0)
                        .compareTo(ta?.millisecondsSinceEpoch ?? 0);
                   });
+                // App open = phone received last message: delivered ack
+                // (covers muted chats with no push). Batched, guarded.
+                final ackBatch = db.batch();
+                var ackN = 0;
+                for (final doc in docs) {
+                  final dd = doc.data();
+                  final mid = (dd['lastMessageId'] ?? '').toString();
+                  if (mid.isEmpty ||
+                      dd['lastSenderId'] == me.uid ||
+                      _deliveredAcked.contains(mid) ||
+                      List<String>.from(dd['lastDeliveredTo'] ?? const [])
+                          .contains(me.uid)) {
+                    continue;
+                  }
+                  _deliveredAcked.add(mid);
+                  ackBatch.update(
+                      doc.reference.collection('messages').doc(mid), {
+                    'deliveredTo': FieldValue.arrayUnion([me.uid]),
+                    'deliveredAt': FieldValue.serverTimestamp(),
+                  });
+                  ackBatch.update(doc.reference, {
+                    'lastDeliveredTo': FieldValue.arrayUnion([me.uid]),
+                  });
+                  ackN++;
+                }
+                if (ackN > 0) ackBatch.commit().catchError((_) {});
                 if (docs.isEmpty) {
                   return const EmptyState(
                     icon: CupertinoIcons.chat_bubble_2,
@@ -521,7 +554,22 @@ class _ChatListPageState extends State<ChatListPage> {
                             builder: (context, blocked, _) {
                               final showTyping = theyTyping &&
                                   !blocked.contains(otherUid);
-                              return Text(
+                              return Row(children: [
+                                if (d['lastSenderId'] == me.uid) ...[
+                                  TickIcon(
+                                    delivered: List<String>.from(
+                                            d['lastDeliveredTo'] ??
+                                                const [])
+                                        .contains(otherUid),
+                                    blue: List<String>.from(
+                                            d['lastSeenBy'] ?? const [])
+                                        .contains(otherUid),
+                                    size: 14,
+                                  ),
+                                  const SizedBox(width: 5),
+                                ],
+                                Expanded(
+                                  child: Text(
                                   isLocked &&
                                           !unlockedChats
                                               .contains(docs[i].id)
@@ -540,7 +588,9 @@ class _ChatListPageState extends State<ChatListPage> {
                                       fontWeight:
                                           unread > 0 || showTyping
                                               ? FontWeight.w700
-                                              : FontWeight.w400));
+                                              : FontWeight.w400)),
+                                ),
+                              ]);
                             },
                           ),
                           trailing: Column(
@@ -551,20 +601,7 @@ class _ChatListPageState extends State<ChatListPage> {
                                   style: const TextStyle(
                                       color: textDim, fontSize: 12)),
                               const SizedBox(height: 5),
-                              if (unread > 0)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 7, vertical: 2),
-                                  decoration: BoxDecoration(
-                                      color: purple,
-                                      borderRadius:
-                                          BorderRadius.circular(12)),
-                                  child: Text('$unread',
-                                      style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700)),
-                                ),
+                              CountDot(count: unread.toInt()),
                             ],
                           ),
                           onTap: () async {
