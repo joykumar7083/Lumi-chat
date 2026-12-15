@@ -507,6 +507,30 @@ class UserProfilePage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
+              GestureDetector(
+                onTap: () => startAudioCall(context, me, u),
+                child: Container(
+                  height: 54,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                      color: card,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: purple)),
+                  child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(CupertinoIcons.phone_fill,
+                            color: purple, size: 20),
+                        SizedBox(width: 9),
+                        Text('Audio call',
+                            style: TextStyle(
+                                color: textMain,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15.5)),
+                      ]),
+                ),
+              ),
+              const SizedBox(height: 12),
               BlockedGate(
                 me: me.uid,
                 other: u.uid,
