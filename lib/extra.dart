@@ -699,6 +699,23 @@ class ChannelsSection extends StatelessWidget {
                   MaterialPageRoute(
                       builder: (_) =>
                           ChannelPage(me: me, channelId: d.id))),
+              onLongPress: (me.isAdmin || d.data()['ownerUid'] == me.uid)
+                  ? () async {
+                      final ok = await lumiConfirm(
+                          context,
+                          'Delete channel?',
+                          '"${d.data()['name']}" and all its updates will be permanently deleted.',
+                          action: 'Delete channel',
+                          destructive: true);
+                      if (!ok) return;
+                      await deleteWithMessages(d.reference);
+                      await adminLog(me, 'delete_channel',
+                          (d.data()['name'] ?? d.id).toString());
+                      if (context.mounted) {
+                        showToast(context, 'Channel deleted');
+                      }
+                    }
+                  : null,
             ),
         ]);
       },
@@ -706,44 +723,28 @@ class ChannelsSection extends StatelessWidget {
   }
 
   Future<void> _createChannel(BuildContext context) async {
-    final nameC = TextEditingController();
-    final descC = TextEditingController();
-    final ok = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (_) => CupertinoAlertDialog(
-        title: const Text('New broadcast channel'),
-        content: Column(children: [
-          const SizedBox(height: 12),
-          CupertinoTextField(
-              controller: nameC, placeholder: 'Channel name'),
-          const SizedBox(height: 10),
-          CupertinoTextField(
-              controller: descC, placeholder: 'Description (optional)'),
-        ]),
-        actions: [
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel')),
-          CupertinoDialogAction(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Create')),
-        ],
-      ),
-    );
-    if (ok == true && nameC.text.trim().isNotEmpty) {
-      await db.collection('channels').add({
-        'name': nameC.text.trim(),
-        'description': descC.text.trim(),
-        'photoUrl': '',
-        'ownerUid': me.uid,
-        'ownerName': me.name,
-        'followers': [me.uid],
-        'lastMessage': '',
-        'lastTime': FieldValue.serverTimestamp(),
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-      if (context.mounted) showToast(context, 'Channel created 📣');
-    }
+    final name = await lumiTextDialog(context,
+        title: 'New broadcast channel',
+        hint: 'Channel name',
+        action: 'Next');
+    if (name == null || name.trim().isEmpty || !context.mounted) return;
+    final desc = await lumiTextDialog(context,
+        title: 'Channel description',
+        hint: 'Description (optional)',
+        action: 'Create channel');
+    if (desc == null) return;
+    await db.collection('channels').add({
+      'name': name.trim(),
+      'description': desc.trim(),
+      'photoUrl': '',
+      'ownerUid': me.uid,
+      'ownerName': me.name,
+      'followers': [me.uid],
+      'lastMessage': '',
+      'lastTime': FieldValue.serverTimestamp(),
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    if (context.mounted) showToast(context, 'Channel created 📣');
   }
 }
 
@@ -801,6 +802,27 @@ class _ChannelPageState extends State<ChannelPage> {
               ),
             ]),
             actions: [
+              if (isOwner)
+                IconButton(
+                  icon: const Icon(CupertinoIcons.trash_fill,
+                      color: Color(0xFFFF6B6B)),
+                  onPressed: () async {
+                    final ok = await lumiConfirm(
+                        context,
+                        'Delete channel?',
+                        'This channel and all its updates will be permanently deleted.',
+                        action: 'Delete channel',
+                        destructive: true);
+                    if (!ok) return;
+                    await deleteWithMessages(ref);
+                    await adminLog(me, 'delete_channel',
+                        (d['name'] ?? widget.channelId).toString());
+                    if (context.mounted) {
+                      Navigator.pop(context);
+                      showToast(context, 'Channel deleted');
+                    }
+                  },
+                ),
               if (!isOwner)
                 TextButton(
                   onPressed: () => ref.update({
@@ -1211,32 +1233,13 @@ class StoryStickersOverlay extends StatelessWidget {
                 else
                   GestureDetector(
                     onTap: () async {
-                      final c = TextEditingController();
-                      final ok = await showCupertinoDialog<bool>(
-                        context: context,
-                        builder: (_) => CupertinoAlertDialog(
-                          title: Text(question),
-                          content: Padding(
-                            padding: const EdgeInsets.only(top: 12),
-                            child: CupertinoTextField(
-                                controller: c,
-                                placeholder: 'Type your answer...'),
-                          ),
-                          actions: [
-                            CupertinoDialogAction(
-                                onPressed: () =>
-                                    Navigator.pop(context, false),
-                                child: const Text('Cancel')),
-                            CupertinoDialogAction(
-                                onPressed: () =>
-                                    Navigator.pop(context, true),
-                                child: const Text('Send')),
-                          ],
-                        ),
-                      );
-                      if (ok == true && c.text.trim().isNotEmpty) {
+                      final answer = await lumiTextDialog(context,
+                          title: question,
+                          hint: 'Type your answer...',
+                          action: 'Send');
+                      if (answer != null && answer.trim().isNotEmpty) {
                         await story.reference.update(
-                            {'questionAnswers.${me.uid}': c.text.trim()});
+                            {'questionAnswers.${me.uid}': answer.trim()});
                         await createNotification(
                             from: me,
                             toUid: d['uid'].toString(),
@@ -1658,37 +1661,28 @@ final Set<String> unlockedChats = {};
 Future<bool> promptSetPin(BuildContext context, AppUser me) async {
   final c1 = TextEditingController();
   final c2 = TextEditingController();
-  final ok = await showCupertinoDialog<bool>(
-    context: context,
-    builder: (_) => CupertinoAlertDialog(
-      title: const Text('Set chat PIN 🔒'),
-      content: Column(children: [
-        const SizedBox(height: 10),
-        const Text('4-6 digit PIN. Locked chats will ask for it.',
-            style: TextStyle(color: textDim, fontSize: 13)),
-        const SizedBox(height: 12),
-        CupertinoTextField(
+  final ok = await lumiDialog<bool>(context,
+      title: 'Set chat PIN 🔒',
+      subtitle: '4-6 digit PIN. Locked chats will ask for it.',
+      child: Column(children: [
+        TextField(
             controller: c1,
-            placeholder: 'New PIN',
             obscureText: true,
-            keyboardType: TextInputType.number),
-        const SizedBox(height: 10),
-        CupertinoTextField(
+            keyboardType: TextInputType.number,
+            style: const TextStyle(color: textMain),
+            decoration: inputDeco('New PIN', CupertinoIcons.lock)),
+        const SizedBox(height: 12),
+        TextField(
             controller: c2,
-            placeholder: 'Repeat PIN',
             obscureText: true,
-            keyboardType: TextInputType.number),
+            keyboardType: TextInputType.number,
+            style: const TextStyle(color: textMain),
+            decoration: inputDeco('Repeat PIN', CupertinoIcons.lock)),
       ]),
       actions: [
-        CupertinoDialogAction(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel')),
-        CupertinoDialogAction(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Save')),
-      ],
-    ),
-  );
+        lumiCancelBtn(context),
+        lumiActionBtn('Save', () => Navigator.pop(context, true)),
+      ]);
   if (ok != true) return false;
   final pin = c1.text.trim();
   if (pin.length < 4 || pin.length > 6 || int.tryParse(pin) == null) {
@@ -1709,33 +1703,12 @@ Future<bool> promptSetPin(BuildContext context, AppUser me) async {
 Future<bool> ensureChatUnlocked(
     BuildContext context, AppUser me, String convId, bool locked) async {
   if (!locked || unlockedChats.contains(convId)) return true;
-  final c = TextEditingController();
-  final ok = await showCupertinoDialog<bool>(
-    context: context,
-    builder: (_) => CupertinoAlertDialog(
-      title: const Text('Locked chat 🔒'),
-      content: Column(children: [
-        const SizedBox(height: 10),
-        const Text('Enter your chat PIN to open this chat.',
-            style: TextStyle(color: textDim, fontSize: 13)),
-        const SizedBox(height: 12),
-        CupertinoTextField(
-            controller: c,
-            placeholder: 'PIN',
-            obscureText: true,
-            keyboardType: TextInputType.number,
-            autofocus: true),
-      ]),
-      actions: [
-        CupertinoDialogAction(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel')),
-        CupertinoDialogAction(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Unlock')),
-      ],
-    ),
-  );
+  final pin = await lumiTextDialog(context,
+      title: 'Locked chat 🔒',
+      hint: 'Enter your chat PIN',
+      action: 'Unlock');
+  final ok = pin != null;
+  final c = TextEditingController(text: pin ?? '');
   if (ok != true) return false;
   final good = await verifyChatPin(me.uid, c.text.trim());
   if (good) {
