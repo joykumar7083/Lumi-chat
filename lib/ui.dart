@@ -39,6 +39,8 @@ bool prefBool(String key, {bool def = true}) =>
     appPrefs.value[key] is bool ? appPrefs.value[key] as bool : def;
 String prefString(String key, {String def = ''}) =>
     (appPrefs.value[key] ?? def).toString();
+int prefInt(String key, {int def = 0}) =>
+    (appPrefs.value[key] as num?)?.toInt() ?? def;
 double prefDouble(String key, {double def = 1}) =>
     (appPrefs.value[key] as num?)?.toDouble() ?? def;
 List<String> prefStringList(String key) =>
@@ -490,7 +492,7 @@ class SettingsCountDot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: db.collection('notifications').where('toUid', isEqualTo: uid).snapshots(),
+      stream: notificationsStream(uid),
       builder: (context, ns) {
         final settingsUnread = (ns.data?.docs ?? [])
             .where((d) =>
@@ -498,21 +500,17 @@ class SettingsCountDot extends StatelessWidget {
                 isSettingsNotification((d.data()['type'] ?? '').toString()))
             .length;
         return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream: db.collection('mails').where('toUid', isEqualTo: uid).snapshots(),
+          stream: mailsStream(uid),
           builder: (context, ms) {
             final mailUnread = (ms.data?.docs ?? [])
                 .where((d) =>
                     d.data()['read'] != true && d.data()['trashed'] != true)
                 .length;
             return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-              stream: db.collection('config').doc('app').snapshots(),
+              stream: configStream(),
               builder: (context, cs) {
                 final cfg = cs.data?.data() ?? const <String, dynamic>{};
-                final latest = (cfg['latestVersionCode'] as num?)?.toInt() ?? 0;
-                final update = (latest > appVersionCode &&
-                        cfg['updatePublished'] != false)
-                    ? 1
-                    : 0;
+                final update = updateAvailable(cfg) ? 1 : 0;
                 return CountDot(count: settingsUnread + mailUnread + update);
               },
             );
