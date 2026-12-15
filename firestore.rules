@@ -17,6 +17,13 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && myDoc().get('role', 'user') == 'admin';
     }
+    function friendOf(otherUid) {
+      return signedIn() && otherUid != request.auth.uid && exists(
+        /databases/$(database)/documents/friendships/$(
+          request.auth.uid < otherUid
+            ? request.auth.uid + '_' + otherUid
+            : otherUid + '_' + request.auth.uid));
+    }
     function notBanned() {
       return signedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
@@ -59,7 +66,10 @@ service cloud.firestore {
 
     // Conversations + messages: participants only.
     match /conversations/{cid} {
-      allow read: if notBanned()
+      allow get: if notBanned()
+        && (resource == null
+            || request.auth.uid in resource.data.participants || isAdmin());
+      allow list: if notBanned()
         && (request.auth.uid in resource.data.participants || isAdmin());
       allow create: if notBanned()
         && request.auth.uid in request.resource.data.participants
@@ -127,7 +137,10 @@ service cloud.firestore {
     // the user who RECEIVED a pending friend request from the other user,
     // so nobody can force-add themselves as someone's friend.
     match /friendships/{fid} {
-      allow read: if notBanned()
+      allow get: if notBanned()
+        && (resource == null
+            || request.auth.uid in resource.data.users || isAdmin());
+      allow list: if notBanned()
         && (request.auth.uid in resource.data.users || isAdmin());
       allow create: if notBanned()
         && request.resource.data.users.size() == 2
@@ -182,7 +195,8 @@ service cloud.firestore {
     }
 
 
-    // Stories: signed-in read (close-friends filtering is client-side,
+    // Stories: signed-in read (friend-only + close-friends filtering is client-side,
+    // because a list query is denied if any single doc fails a friend rule),
     // backed by closeFriends docs), owner creates/deletes, viewers can
     // only add themselves to viewers.
     match /stories/{sid} {
@@ -199,7 +213,11 @@ service cloud.firestore {
 
     // Blocked users: deterministic id {blockerUid}_{blockedUid}.
     match /blockedUsers/{bid} {
-      allow read: if signedIn()
+      allow get: if signedIn()
+        && (resource == null
+            || request.auth.uid == resource.data.blockerUid
+            || request.auth.uid == resource.data.blockedUid || isAdmin());
+      allow list: if signedIn()
         && (request.auth.uid == resource.data.blockerUid
             || request.auth.uid == resource.data.blockedUid || isAdmin());
       allow create: if notBanned()
