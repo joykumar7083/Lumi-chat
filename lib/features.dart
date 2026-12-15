@@ -64,7 +64,18 @@ class FriendsPage extends StatelessWidget {
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _section('Friend requests (${docs.length})'),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(22, 20, 22, 8),
+                        child: Row(children: [
+                          Text('Friend requests (${docs.length})',
+                              style: const TextStyle(
+                                  color: textMain,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800)),
+                          const SizedBox(width: 8),
+                          CountDot(count: docs.length),
+                        ]),
+                      ),
                       for (final d in sorted)
                         if (byId[d.data()['fromUid'].toString()] != null)
                           Builder(builder: (context) {
@@ -792,6 +803,7 @@ class MessageBubble extends StatelessWidget {
   final String? senderName;
   final String senderBadge;
   final bool seen;
+  final bool delivered;
   final bool showSeen;
   final bool isLastOwn;
   final AppUser? otherUser;
@@ -805,6 +817,7 @@ class MessageBubble extends StatelessWidget {
     this.senderName,
     this.senderBadge = 'none',
     this.seen = false,
+    this.delivered = false,
     this.showSeen = false,
     this.isLastOwn = false,
     this.otherUser,
@@ -1360,12 +1373,11 @@ class MessageBubble extends StatelessWidget {
                         color: Colors.white60, fontSize: 10.5)),
                 if (mine && showSeen)...[
                   const SizedBox(width: 4),
-                  Icon(
-                    seen
-                        ? CupertinoIcons.checkmark_alt_circle_fill
-                        : CupertinoIcons.checkmark_alt,
+                  TickIcon(
+                    pending: data['createdAt'] == null,
+                    delivered: delivered,
+                    blue: seen,
                     size: 14,
-                    color: seen ? const Color(0xFF7DD3FC) : Colors.white60,
                   ),
                 ],
               ]),
@@ -1409,14 +1421,21 @@ class MessageBubble extends StatelessWidget {
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600)),
                 ] else ...[
-                  Icon(
-                      data['createdAt'] == null
-                          ? CupertinoIcons.clock
-                          : CupertinoIcons.checkmark_alt_circle_fill,
-                      size: 14,
-                      color: textDim),
+                  TickIcon(
+                    pending: data['createdAt'] == null,
+                    delivered: delivered,
+                    blue: seen,
+                    size: 15,
+                  ),
                   const SizedBox(width: 4),
-                  Text(data['createdAt'] == null ? 'Sending...' : 'Delivered',
+                  Text(
+                      data['createdAt'] == null
+                          ? 'Sending...'
+                          : seen
+                              ? 'Seen'
+                              : delivered
+                                  ? 'Delivered'
+                                  : 'Sent',
                       style: const TextStyle(
                           color: textDim,
                           fontSize: 11.5,
@@ -1445,6 +1464,7 @@ class ForwardPage extends StatelessWidget {
        'durationSec': (data['durationSec'] as num?)?.toInt() ?? 0,
        'forwarded': true,
        'seenBy': [me.uid],
+       'deliveredTo': [me.uid],
        'createdAt': FieldValue.serverTimestamp(),
       };
 
@@ -1505,9 +1525,20 @@ class ForwardPage extends StatelessWidget {
                            'lastTime': FieldValue.serverTimestamp(),
                            'unread.$id': FieldValue.increment(1),
                           }, SetOptions(merge: true));
-                          await ref.collection('messages').add(_payload());
+                          final fwd =
+                              await ref.collection('messages').add(_payload());
+                          await ref.set({
+                           'lastSenderId': me.uid,
+                           'lastMessageId': fwd.id,
+                           'lastDeliveredTo': [me.uid],
+                           'lastSeenBy': [me.uid],
+                          }, SetOptions(merge: true));
                           pushNotify(id, me.name, _preview(),
-                              data: {'type': 'chat', 'chatUid': me.uid});
+                              data: {'type': 'chat', 'chatUid': me.uid},
+                              senderUid: me.uid,
+                              senderName: me.name,
+                              convId: cid,
+                              messageId: fwd.id);
                           if (context.mounted) {
                             Navigator.pop(context);
                             showToast(context, 'Message forwarded');
