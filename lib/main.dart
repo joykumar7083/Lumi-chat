@@ -54,8 +54,8 @@ part 'update_admin.dart';
 
 // Final rules: no admin bootstrap. New accounts are plain users;
 // only an existing admin can grant badges/roles from the Admin tab.
-const int appVersionCode = 16;
-const String appVersionName = '1.15.0';
+const int appVersionCode = 17;
+const String appVersionName = '1.16.0';
 
 /// Cloudflare Worker that receives raw image bytes and stores them in the
 /// R2 bucket `lumi-chat-media` (secret key stays server-side, never in app).
@@ -91,18 +91,40 @@ final FlutterLocalNotificationsPlugin localNotifs =
     FlutterLocalNotificationsPlugin();
 
 Future<void> saveFcmToken(String uid) async {
+  Future<void> store(String? token) async {
+    if (token == null || token.isEmpty) return;
+    try {
+      // Keep tokens for every signed-in phone (last 5) so a call rings
+      // on all of them, not only the phone that logged in last.
+      // set+merge (not update) so a missing/partial profile doc cannot
+      // silently drop the token.
+      final ref = db.collection('users').doc(uid);
+      final snap = await ref.get();
+      final tokens = <String>[
+        for (final t in (snap.data()?['fcmTokens'] as List? ?? const []))
+          t.toString()
+      ];
+      tokens.remove(token);
+      tokens.add(token);
+      await ref.set({
+        'fcmToken': token,
+        'fcmTokens': tokens.length > 5
+            ? tokens.sublist(tokens.length - 5)
+            : tokens,
+      }, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
   try {
-    final token = await FirebaseMessaging.instance.getToken();
-    if (token != null) {
-      await db.collection('users').doc(uid).update({'fcmToken': token});
-    }
-    FirebaseMessaging.instance.onTokenRefresh.listen((t) {
-      db.collection('users').doc(uid).update({'fcmToken': t});
-    });
+    await FirebaseMessaging.instance.requestPermission();
+    await store(await FirebaseMessaging.instance.getToken());
+    FirebaseMessaging.instance.onTokenRefresh.listen(store);
   } catch (_) {}
 }
 
-Future<void> pushNotify(String toUid, String title, String body,
+/// Returns true if the push reached FCM for at least one device.
+/// Callers for calls use this to warn when the other phone cannot ring.
+Future<bool> pushNotify(String toUid, String title, String body,
     {Map<String, String> data = const {},
     String avatarUrl = '',
     String senderUid = '',
@@ -111,8 +133,12 @@ Future<void> pushNotify(String toUid, String title, String body,
     String messageId = ''}) async {
   try {
     final doc = await db.collection('users').doc(toUid).get();
-    final token = (doc.data()?['fcmToken'] ?? '').toString();
-    if (token.isEmpty) return;
+    final tokens = <String>{
+      (doc.data()?['fcmToken'] ?? '').toString(),
+      for (final t in (doc.data()?['fcmTokens'] as List? ?? const []))
+        t.toString(),
+    }..removeWhere((t) => t.isEmpty);
+    if (tokens.isEmpty) return false;
     final fullData = <String, String>{
      ...data,
      'title': title,
@@ -123,19 +149,32 @@ Future<void> pushNotify(String toUid, String title, String body,
       if (convId.isNotEmpty) 'convId': convId,
       if (messageId.isNotEmpty) 'messageId': messageId,
     };
-    await http
-       .post(
-          Uri.parse('$r2UploadEndpoint/notify'),
-          headers: {'content-type': 'application/json'},
-          body: jsonEncode({
-           'token': token,
-           'title': title,
-           'body': body,
-           'data': fullData
-          }),
-        )
-       .timeout(const Duration(seconds: 10));
-  } catch (_) {}
+    var anyOk = false;
+    for (final token in tokens) {
+      try {
+        final res = await http
+           .post(
+              Uri.parse('$r2UploadEndpoint/notify'),
+              headers: {'content-type': 'application/json'},
+              body: jsonEncode({
+               'token': token,
+               'title': title,
+               'body': body,
+               'data': fullData
+              }),
+            )
+           .timeout(const Duration(seconds: 10));
+        // Worker returns FCM's JSON; an "error" key means FCM rejected
+        // it (stale token / secret missing), even on HTTP 200 paths.
+        if (res.statusCode == 200 && !res.body.contains('"error"')) {
+          anyOk = true;
+        }
+      } catch (_) {}
+    }
+    return anyOk;
+  } catch (_) {
+    return false;
+  }
 }
 
 Future<void> main() async {
@@ -1086,10 +1125,10 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
                         ? null
                         : () => setState(() => _updateDismissed = true),
                     dismissed: _updateDismissed,
-                    child: HomePage(me: me),
+                    child: IncomingCallWatcher(me: me, child: HomePage(me: me)),
                   );
                 }
-                return HomePage(me: me);
+                return IncomingCallWatcher(me: me, child: HomePage(me: me));
               },
             );
           },
