@@ -26,15 +26,15 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
     setState(() => busy = true);
     try {
       final ref = await db.collection('groups').add({
-        'name': nameC.text.trim(),
-        'photoUrl': '',
-        'members': [widget.me.uid, ...selected],
-        'admins': [widget.me.uid],
-        'createdBy': widget.me.uid,
-        'lastMessage': 'Group created',
-        'lastTime': FieldValue.serverTimestamp(),
-        'unread': <String, int>{},
-        'createdAt': FieldValue.serverTimestamp(),
+       'name': nameC.text.trim(),
+       'photoUrl': '',
+       'members': [widget.me.uid,...selected],
+       'admins': [widget.me.uid],
+       'createdBy': widget.me.uid,
+       'lastMessage': 'Group created',
+       'lastTime': FieldValue.serverTimestamp(),
+       'unread': <String, int>{},
+       'createdAt': FieldValue.serverTimestamp(),
       });
       if (!mounted) return;
       Navigator.pushReplacement(
@@ -84,21 +84,21 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
               };
               return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: db
-                    .collection('friendships')
-                    .where('users', arrayContains: widget.me.uid)
-                    .snapshots(),
+                   .collection('friendships')
+                   .where('users', arrayContains: widget.me.uid)
+                   .snapshots(),
                 builder: (context, snap) {
                   final ids = <String>[
                     for (final d in snap.data?.docs ?? [])
-                      ...(List<String>.from(d.data()['users'] ?? const [])
-                          .where((x) => x != widget.me.uid)),
+                     ...(List<String>.from(d.data()['users'] ?? const [])
+                         .where((x) => x != widget.me.uid)),
                   ];
                   if (ids.isEmpty) {
                     return const EmptyState(
                         icon: CupertinoIcons.person_2,
                         title: 'No friends yet',
                         subtitle:
-                            'Add friends first, then create a group with them.');
+                           'Add friends first, then create a group with them.');
                   }
                   return ListView.builder(
                     padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -197,7 +197,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
       if (hit.isNotEmpty) {
         if (mounted) {
           showToast(context,
-              'Message blocked: contains a banned word (${hit.first})',
+             'Message blocked: contains a banned word (${hit.first})',
               error: true);
         }
         return;
@@ -218,33 +218,33 @@ class _GroupChatPageState extends State<GroupChatPage> {
                 ? 'image'
                 : 'text';
     final msgRef = await groupRef.collection('groupMessages').add({
-      'senderId': widget.me.uid,
-      'senderName': widget.me.name,
-      'senderPhoto': widget.me.photoUrl,
-      'senderBadge': widget.me.badge,
-      'senderUsername': widget.me.username,
-      'text': text,
-      'type': type,
-      'imageUrl': imageUrl ?? '',
-      'audioUrl': audioUrl ?? '',
-      'durationSec': durationSec,
+     'senderId': widget.me.uid,
+     'senderName': widget.me.name,
+     'senderPhoto': widget.me.photoUrl,
+     'senderBadge': widget.me.badge,
+     'senderUsername': widget.me.username,
+     'text': text,
+     'type': type,
+     'imageUrl': imageUrl ?? '',
+     'audioUrl': audioUrl ?? '',
+     'durationSec': durationSec,
       if (reply != null)
-        'replyTo': {
-          'id': rid ?? '',
-          'text': (reply['text'] ?? '').toString().isNotEmpty
+       'replyTo': {
+         'id': rid ?? '',
+         'text': (reply['text'] ?? '').toString().isNotEmpty
               ? reply['text'].toString()
               : reply['type'] == 'image'
-                  ? '📷 Photo'
-                  : '🎤 Voice message',
-          'senderName': (reply['senderName'] ?? '').toString(),
+                  ? ' Photo'
+                  : ' Voice message',
+         'senderName': (reply['senderName'] ?? '').toString(),
         },
-      'seenBy': [widget.me.uid],
-      'createdAt': FieldValue.serverTimestamp(),
+     'seenBy': [widget.me.uid],
+     'createdAt': FieldValue.serverTimestamp(),
     });
     final preview = type == 'image'
-        ? '📷 Photo'
+        ? ' Photo'
         : type == 'voice'
-            ? '🎤 Voice message'
+            ? ' Voice message'
             : type == 'sticker'
                 ? 'Sticker $text'
                 : text;
@@ -252,12 +252,12 @@ class _GroupChatPageState extends State<GroupChatPage> {
     final members = List<String>.from(g.data()?['members'] ?? const []);
     final gname = (g.data()?['name'] ?? 'Group').toString();
     await groupRef.update({
-      'lastSentAt.${widget.me.uid}': FieldValue.serverTimestamp(),
-      'lastMessage': '${widget.me.name}: $preview',
-      'lastTime': FieldValue.serverTimestamp(),
+     'lastSentAt.${widget.me.uid}': FieldValue.serverTimestamp(),
+     'lastMessage': '${widget.me.name}: $preview',
+     'lastTime': FieldValue.serverTimestamp(),
       for (final m in members)
         if (m != widget.me.uid) 'unread.$m': FieldValue.increment(1),
-      'unread.${widget.me.uid}': 0,
+     'unread.${widget.me.uid}': 0,
     });
     for (final m in members) {
       if (m != widget.me.uid) {
@@ -283,34 +283,34 @@ class _GroupChatPageState extends State<GroupChatPage> {
         action: 'Create poll');
     if (opts == null || !mounted) return;
     final options = opts
-        .split(',')
-        .map((e) => e.trim())
-        .where((e) => e.isNotEmpty)
-        .take(6)
-        .toList();
+       .split(',')
+       .map((e) => e.trim())
+       .where((e) => e.isNotEmpty)
+       .take(6)
+       .toList();
     if (options.length < 2) {
       showToast(context, 'Add at least 2 options separated by commas',
           error: true);
       return;
     }
     await groupRef.collection('groupMessages').add({
-      'senderId': widget.me.uid,
-      'senderName': widget.me.name,
-      'senderPhoto': widget.me.photoUrl,
-      'senderBadge': widget.me.badge,
-      'text': q.trim(),
-      'type': 'poll',
-      'pollOptions': options,
-      'pollVotes': <String, dynamic>{},
-      'imageUrl': '',
-      'audioUrl': '',
-      'durationSec': 0,
-      'seenBy': [widget.me.uid],
-      'createdAt': FieldValue.serverTimestamp(),
+     'senderId': widget.me.uid,
+     'senderName': widget.me.name,
+     'senderPhoto': widget.me.photoUrl,
+     'senderBadge': widget.me.badge,
+     'text': q.trim(),
+     'type': 'poll',
+     'pollOptions': options,
+     'pollVotes': <String, dynamic>{},
+     'imageUrl': '',
+     'audioUrl': '',
+     'durationSec': 0,
+     'seenBy': [widget.me.uid],
+     'createdAt': FieldValue.serverTimestamp(),
     });
     await groupRef.update({
-      'lastMessage': '${widget.me.name}: 📊 Poll',
-      'lastTime': FieldValue.serverTimestamp(),
+     'lastMessage': '${widget.me.name}:  Poll',
+     'lastTime': FieldValue.serverTimestamp(),
     });
   }
 
@@ -320,7 +320,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
     try {
       final url = await runWithUploadProgress(
           context,
-          'Sending photo',
+         'Sending photo',
           (report) => pickAndUploadImage(
               kind: ImageCropKind.chat, onProgress: report));
       if (url != null && mounted) await _send(imageUrl: url);
@@ -435,7 +435,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
                           SetOptions(merge: true));
                       if (context.mounted) {
                         showToast(context,
-                            picked == 0 ? 'Slow mode off' : 'Slow mode on 🐌');
+                            picked == 0 ? 'Slow mode off' : 'Slow mode on ');
                       }
                     }
                   } else if (v == 'delete') {
@@ -443,14 +443,14 @@ class _GroupChatPageState extends State<GroupChatPage> {
                         g['createdBy'] == widget.me.uid;
                     if (!canDelete) {
                       showToast(context,
-                          'Only the group creator or admin can delete this group',
+                         'Only the group creator or admin can delete this group',
                           error: true);
                       return;
                     }
                     final ok = await lumiConfirm(
                         context,
-                        'Delete group?',
-                        'This group and all its messages will be permanently deleted.',
+                       'Delete group?',
+                       'This group and all its messages will be permanently deleted.',
                         action: 'Delete group',
                         destructive: true);
                     if (!ok) return;
@@ -466,7 +466,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
                 itemBuilder: (_) => const [
                   PopupMenuItem(
                       value: 'poll',
-                      child: Text('Create poll 📊',
+                      child: Text('Create poll ',
                           style: TextStyle(color: textMain))),
                   PopupMenuItem(
                       value: 'announce',
@@ -535,10 +535,10 @@ class _GroupChatPageState extends State<GroupChatPage> {
             Expanded(
               child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                 stream: groupRef
-                    .collection('groupMessages')
-                    .orderBy('createdAt', descending: true)
-                    .limit(200)
-                    .snapshots(),
+                   .collection('groupMessages')
+                   .orderBy('createdAt', descending: true)
+                   .limit(200)
+                   .snapshots(),
                 builder: (context, snap) {
                   if (!snap.hasData) {
                     return const Center(
@@ -571,10 +571,28 @@ class _GroupChatPageState extends State<GroupChatPage> {
                           final senderId = (d['senderId'] ?? '').toString();
                           final mine = senderId == widget.me.uid;
                           final sender = byId[senderId];
+                          final seenByIds =
+                              List<String>.from(d['seenBy'] ?? const []);
+                          if (!mine &&
+                              prefBool('readReceipts') &&
+                              !seenByIds.contains(widget.me.uid)) {
+                            docs[i].reference.update({
+                              'seenBy':
+                                  FieldValue.arrayUnion([widget.me.uid])
+                            }).catchError((_) {});
+                          }
+                          final lastOwn = docs.indexWhere(
+                              (x) => x.data()['senderId'] == widget.me.uid);
                           final bubble = MessageBubble(
                             me: widget.me,
                             data: d,
                             docRef: docs[i].reference,
+                            isLastOwn: i == lastOwn,
+                            seenByUsers: [
+                              for (final id in seenByIds)
+                                if (id != widget.me.uid && byId[id] != null)
+                                  byId[id]!
+                            ],
                             senderName: mine
                                 ? null
                                 : (sender?.name ??
@@ -610,15 +628,15 @@ class _GroupChatPageState extends State<GroupChatPage> {
                                           backgroundColor: card2,
                                           backgroundImage:
                                               (d['senderPhoto'] ?? '')
-                                                      .toString()
-                                                      .isNotEmpty
+                                                     .toString()
+                                                     .isNotEmpty
                                                   ? NetworkImage(
                                                       d['senderPhoto']
-                                                          .toString())
+                                                         .toString())
                                                   : null,
                                           child: (d['senderPhoto'] ?? '')
-                                                  .toString()
-                                                  .isEmpty
+                                                 .toString()
+                                                 .isEmpty
                                               ? const Icon(
                                                   CupertinoIcons.person,
                                                   color: Colors.white,
@@ -651,7 +669,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                              'Replying to ${(replyData!['senderName'] ?? '').toString()}',
+                             'Replying to ${(replyData!['senderName'] ?? '').toString()}',
                               style: const TextStyle(
                                   color: purple,
                                   fontSize: 12,
@@ -705,6 +723,12 @@ class _GroupChatPageState extends State<GroupChatPage> {
                   Expanded(
                     child: TextField(
                       controller: textC,
+                      textInputAction: prefBool('enterToSend', def: false)
+                          ? TextInputAction.send
+                          : TextInputAction.newline,
+                      onSubmitted: prefBool('enterToSend', def: false)
+                          ? (_) => _send()
+                          : null,
                       style: const TextStyle(color: textMain),
                       minLines: 1,
                       maxLines: 4,
@@ -782,18 +806,18 @@ class GroupInfoPage extends StatelessWidget {
       BuildContext context, List<String> members) async {
     final usersSnap = await db.collection('users').get();
     final friendsSnap = await db
-        .collection('friendships')
-        .where('users', arrayContains: me.uid)
-        .get();
+       .collection('friendships')
+       .where('users', arrayContains: me.uid)
+       .get();
     final friendIds = <String>{
       for (final d in friendsSnap.docs)
-        ...(List<String>.from(d.data()['users'] ?? const [])
-            .where((x) => x != me.uid)),
+       ...(List<String>.from(d.data()['users'] ?? const [])
+           .where((x) => x != me.uid)),
     }.difference(members.toSet());
     final candidates = usersSnap.docs
-        .map(AppUser.fromDoc)
-        .where((u) => friendIds.contains(u.uid))
-        .toList();
+       .map(AppUser.fromDoc)
+       .where((u) => friendIds.contains(u.uid))
+       .toList();
     if (!context.mounted) return;
     if (candidates.isEmpty) {
       showToast(context, 'No friends left to add');
@@ -824,7 +848,7 @@ class GroupInfoPage extends StatelessWidget {
                   color: purple),
               onTap: () async {
                 await groupRef.update({
-                  'members': FieldValue.arrayUnion([u.uid])
+                 'members': FieldValue.arrayUnion([u.uid])
                 });
                 if (ctx.mounted) Navigator.pop(ctx);
                 if (context.mounted) {
@@ -909,7 +933,7 @@ class GroupInfoPage extends StatelessWidget {
                       child: Text('${members.length} members',
                           style: const TextStyle(color: textDim))),
                   const SizedBox(height: 22),
-                  if (iAmAdmin) ...[
+                  if (iAmAdmin)...[
                     GradientButton(
                         label: 'Add member',
                         onTap: () => _addMember(context, members)),
@@ -959,7 +983,7 @@ class GroupInfoPage extends StatelessWidget {
                         leading: Avatar(user: byId[id]!, size: 48),
                         title: NameWithBadge(user: byId[id]!, fontSize: 16),
                         subtitle: Text(
-                            '@${byId[id]!.username}${admins.contains(id) ? ' • Admin' : ''}',
+                           '@${byId[id]!.username}${admins.contains(id) ? ' • Admin' : ''}',
                             style: const TextStyle(color: textDim)),
                         trailing: iAmAdmin && id != me.uid
                             ? IconButton(
@@ -969,14 +993,14 @@ class GroupInfoPage extends StatelessWidget {
                                 onPressed: () async {
                                   final ok = await confirmDialog(
                                       context,
-                                      'Remove member?',
-                                      'Remove ${byId[id]!.name} from this group?',
+                                     'Remove member?',
+                                     'Remove ${byId[id]!.name} from this group?',
                                       action: 'Remove',
                                       destructive: true);
                                   if (ok) {
                                     await groupRef.update({
-                                      'members': FieldValue.arrayRemove([id]),
-                                      'admins': FieldValue.arrayRemove([id]),
+                                     'members': FieldValue.arrayRemove([id]),
+                                     'admins': FieldValue.arrayRemove([id]),
                                     });
                                   }
                                 },
@@ -995,12 +1019,12 @@ class GroupInfoPage extends StatelessWidget {
                   GestureDetector(
                     onTap: () async {
                       final ok = await confirmDialog(context, 'Leave group?',
-                          'You will no longer receive messages from this group.',
+                         'You will no longer receive messages from this group.',
                           action: 'Leave', destructive: true);
                       if (ok) {
                         await groupRef.update({
-                          'members': FieldValue.arrayRemove([me.uid]),
-                          'admins': FieldValue.arrayRemove([me.uid]),
+                         'members': FieldValue.arrayRemove([me.uid]),
+                         'admins': FieldValue.arrayRemove([me.uid]),
                         });
                         if (context.mounted) {
                           Navigator.popUntil(context, (r) => r.isFirst);
