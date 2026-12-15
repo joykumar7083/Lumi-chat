@@ -50,6 +50,11 @@ service cloud.firestore {
                  == resource.data.get('profileViews', 0) + 1);
       allow delete: if isAdmin()
         || (signedIn() && request.auth.uid == uid);
+
+      // Device sessions: owner only (login alerts, remote logout).
+      match /sessions/{deviceId} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
     }
 
     // Conversations + messages: participants only.
@@ -286,7 +291,8 @@ service cloud.firestore {
         && (request.auth.uid == resource.data.toUid || isAdmin());
       allow create: if notBanned()
         && request.resource.data.fromUid == request.auth.uid
-        && request.resource.data.toUid != request.auth.uid
+        && (request.resource.data.toUid != request.auth.uid
+            || request.resource.data.type == 'login_alert')
         && request.resource.data.read == false;
       allow update: if signedIn()
         && (isAdmin()
