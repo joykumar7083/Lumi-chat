@@ -849,11 +849,15 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
                     Center(child: NameWithBadge(user: other, fontSize: 25)),
                     const SizedBox(height: 5),
                     Center(
-                      child: Text(
-                          nickname.isNotEmpty
-                              ? '$nickname - @${other.username}'
-                              : '@${other.username} - ${lastSeenLabel(other)}',
-                          style: const TextStyle(color: textDim)),
+                      child: ValueListenableBuilder<Set<String>>(
+                        valueListenable: blockedEitherUids,
+                        builder: (context, blocked, _) => Text(
+                            nickname.isNotEmpty ||
+                                    blocked.contains(other.uid)
+                                ? '${nickname.isNotEmpty ? '$nickname - ' : ''}@${other.username}'
+                                : '@${other.username} - ${lastSeenLabel(other)}',
+                            style: const TextStyle(color: textDim)),
+                      ),
                     ),
                     const SizedBox(height: 24),
                     Row(children: [
