@@ -12,11 +12,11 @@ part of 'main.dart';
 Future<void> adminLog(AppUser me, String action, String target) async {
   try {
     await db.collection('adminLogs').add({
-      'adminUid': me.uid,
-      'adminName': me.name,
-      'action': action,
-      'target': target,
-      'createdAt': FieldValue.serverTimestamp(),
+     'adminUid': me.uid,
+     'adminName': me.name,
+     'action': action,
+     'target': target,
+     'createdAt': FieldValue.serverTimestamp(),
     });
   } catch (_) {}
 }
@@ -36,8 +36,8 @@ Future<List<String>> bannedWords() async {
   try {
     final d = await db.collection('config').doc('app').get();
     return List<String>.from(d.data()?['bannedWords'] ?? const [])
-        .map((e) => e.toLowerCase())
-        .toList();
+       .map((e) => e.toLowerCase())
+       .toList();
   } catch (_) {
     return const [];
   }
@@ -122,7 +122,7 @@ class AdminPage extends StatelessWidget {
                               fontWeight: FontWeight.w900,
                               color: Colors.white)),
                     ),
-                    Text('Welcome back, ${me.name} 👑',
+                    Text('Welcome back, ${me.name} ',
                         style: const TextStyle(color: textDim)),
                   ]),
             ),
@@ -157,7 +157,7 @@ class AdminPage extends StatelessWidget {
                   onTap: () => go(AdminContentPage(me: me, tab: 0))),
               _countCard(
                   context,
-                  'Active stories',
+                 'Active stories',
                   CupertinoIcons.circle_grid_hex_fill,
                   const Color(0xFFF5C542),
                   db.collection('stories').snapshots(),
@@ -177,9 +177,9 @@ class AdminPage extends StatelessWidget {
               _countCard(context, 'Calls today', CupertinoIcons.phone_fill,
                   const Color(0xFFA78BFA),
                   db
-                      .collection('calls')
-                      .where('createdAt', isGreaterThanOrEqualTo: dayStart)
-                      .snapshots()),
+                     .collection('calls')
+                     .where('createdAt', isGreaterThanOrEqualTo: dayStart)
+                     .snapshots()),
               _countCard(context, 'Reports pending',
                   CupertinoIcons.flag_fill, const Color(0xFFFF6B6B),
                   db.collection('reports').snapshots(),
@@ -264,7 +264,7 @@ Future<void> adminExportUsers(BuildContext context, AppUser me) async {
     for (final d in snap.docs) {
       final x = d.data();
       String esc(dynamic v) =>
-          '"${(v ?? '').toString().replaceAll('"', '""')}"';
+         '"${(v ?? '').toString().replaceAll('"', '""')}"';
       rows.add([
         d.id,
         esc(x['name']),
@@ -294,9 +294,9 @@ Future<void> adminBroadcast(BuildContext context, AppUser me) async {
   if (text == null || text.isEmpty) return;
   try {
     await db.collection('announcements').doc('latest').set({
-      'text': text,
-      'by': me.uid,
-      'createdAt': FieldValue.serverTimestamp(),
+     'text': text,
+     'by': me.uid,
+     'createdAt': FieldValue.serverTimestamp(),
     });
     final users = await db.collection('users').get();
     var batch = db.batch();
@@ -304,17 +304,17 @@ Future<void> adminBroadcast(BuildContext context, AppUser me) async {
     for (final u in users.docs) {
       if (u.id == me.uid) continue;
       batch.set(db.collection('notifications').doc(), {
-        'toUid': u.id,
-        'fromUid': me.uid,
-        'fromName': me.name,
-        'fromPhoto': me.photoUrl,
-        'type': 'broadcast',
-        'text': text,
-        'targetId': '',
-        'postId': '',
-        'commentId': '',
-        'read': false,
-        'createdAt': FieldValue.serverTimestamp(),
+       'toUid': u.id,
+       'fromUid': me.uid,
+       'fromName': me.name,
+       'fromPhoto': me.photoUrl,
+       'type': 'broadcast',
+       'text': text,
+       'targetId': '',
+       'postId': '',
+       'commentId': '',
+       'read': false,
+       'createdAt': FieldValue.serverTimestamp(),
       });
       count++;
       if (count % 400 == 0) {
@@ -328,17 +328,17 @@ Future<void> adminBroadcast(BuildContext context, AppUser me) async {
       final token = await auth.currentUser?.getIdToken();
       if (token != null) {
         await http
-            .post(Uri.parse('$r2UploadEndpoint/admin/broadcast'),
+           .post(Uri.parse('$r2UploadEndpoint/admin/broadcast'),
                 headers: {
-                  'content-type': 'application/json',
-                  'authorization': 'Bearer $token',
+                 'content-type': 'application/json',
+                 'authorization': 'Bearer $token',
                 },
-                body: jsonEncode({'title': 'Lumi Chat 📣', 'body': text}))
-            .timeout(const Duration(seconds: 30));
+                body: jsonEncode({'title': 'Lumi Chat ', 'body': text}))
+           .timeout(const Duration(seconds: 30));
       }
     } catch (_) {}
     await adminLog(me, 'broadcast', text);
-    if (context.mounted) showToast(context, 'Broadcast sent to all 📣');
+    if (context.mounted) showToast(context, 'Broadcast sent to all ');
   } catch (e) {
     if (context.mounted) showToast(context, e.toString(), error: true);
   }
@@ -460,13 +460,13 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                   return false;
                 }
                 return switch (filter) {
-                  'online' => u.online,
-                  'banned' => u.banned,
-                  'admin' => u.isAdmin,
-                  'premium' => u.badge == 'premium' || u.badge == 'vip',
-                  'verified' => u.badge == 'verified',
-                  'developer' => u.badge == 'developer',
-                  'moderator' => u.badge == 'moderator',
+                 'online' => u.online,
+                 'banned' => u.banned,
+                 'admin' => u.isAdmin,
+                 'premium' => u.badge == 'premium' || u.badge == 'vip',
+                 'verified' => u.badge == 'verified',
+                 'developer' => u.badge == 'developer',
+                 'moderator' => u.badge == 'moderator',
                   _ => true,
                 };
               }).toList();
@@ -504,7 +504,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                                 NameWithBadge(user: u, fontSize: 16),
                                 const SizedBox(height: 2),
                                 Text(
-                                    '@${u.username} • ${u.role}${u.banned ? ' • BANNED' : ''} • ${u.online ? 'Online' : 'Offline'}',
+                                   '@${u.username} • ${u.role}${u.banned ? ' • BANNED' : ''} • ${u.online ? 'Online' : 'Offline'}',
                                     style: TextStyle(
                                         color: u.banned
                                             ? const Color(0xFFFF6B6B)
@@ -598,7 +598,7 @@ class AdminUserDetailPage extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text('@${u.username} • ${u.role}',
                       style: const TextStyle(color: textDim)),
-                  if (u.bio.isNotEmpty) ...[
+                  if (u.bio.isNotEmpty)...[
                     const SizedBox(height: 8),
                     Text(u.bio,
                         textAlign: TextAlign.center,
@@ -609,32 +609,32 @@ class AdminUserDetailPage extends StatelessWidget {
                     _count('Posts',
                         db.collection('posts').where('uid', isEqualTo: uid).snapshots()),
                     _count(
-                        'Friends',
+                       'Friends',
                         db
-                            .collection('friendships')
-                            .where('users', arrayContains: uid)
-                            .snapshots()),
+                           .collection('friendships')
+                           .where('users', arrayContains: uid)
+                           .snapshots()),
                     _count(
-                        'Followers',
+                       'Followers',
                         db
-                            .collection('follows')
-                            .where('followingUid', isEqualTo: uid)
-                            .snapshots()),
+                           .collection('follows')
+                           .where('followingUid', isEqualTo: uid)
+                           .snapshots()),
                     _count(
-                        'Following',
+                       'Following',
                         db
-                            .collection('follows')
-                            .where('followerUid', isEqualTo: uid)
-                            .snapshots()),
+                           .collection('follows')
+                           .where('followerUid', isEqualTo: uid)
+                           .snapshots()),
                   ]),
                   const SizedBox(height: 14),
                   Wrap(spacing: 8, runSpacing: 8, children: [
-                    _chip(u.online ? '🟢 Online' : '⚪ Offline'),
-                    if (u.banned) _chip('🚫 Banned: ${u.banReason}'),
-                    if (u.isPrivate) _chip('🔒 Private'),
+                    _chip(u.online ? ' Online' : ' Offline'),
+                    if (u.banned) _chip(' Banned: ${u.banReason}'),
+                    if (u.isPrivate) _chip(' Private'),
                     if (premiumUntil != null)
                       _chip(
-                          '⭐ Premium until ${premiumUntil.toDate().day}/${premiumUntil.toDate().month}/${premiumUntil.toDate().year}'),
+                         ' Premium until ${premiumUntil.toDate().day}/${premiumUntil.toDate().month}/${premiumUntil.toDate().year}'),
                     _chip('UID: ${u.uid.substring(0, 8)}…'),
                   ]),
                 ]),
@@ -643,22 +643,22 @@ class AdminUserDetailPage extends StatelessWidget {
               GlowCard(
                 child: Wrap(spacing: 8, runSpacing: 8, children: [
                   for (final b in const [
-                    'none',
-                    'developer',
-                    'moderator',
-                    'vip',
-                    'premium',
-                    'verified'
+                   'none',
+                   'developer',
+                   'moderator',
+                   'vip',
+                   'premium',
+                   'verified'
                   ])
                     GestureDetector(
                       onTap: isSelf
                           ? null
                           : () => _act(
                               context,
-                              'set_badge_$b',
-                              '@${u.username}',
+                             'set_badge_$b',
+                             '@${u.username}',
                               () => ref.update({'badge': b}),
-                              'Badge set to $b'),
+                             'Badge set to $b'),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
                             horizontal: 14, vertical: 9),
@@ -678,6 +678,31 @@ class AdminUserDetailPage extends StatelessWidget {
                       ),
                     ),
                 ]),
+              ),
+              const SizedBox(height: 10),
+              GlowCard(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                child: MenuRow(
+                  icon: CupertinoIcons.textformat,
+                  title: 'Badge name text',
+                  subtitle: u.badge == 'developer'
+                      ? 'Developer badge always shows its name'
+                      : (u.showBadgeName
+                          ? 'Badge shows icon + name'
+                          : 'Badge shows icon only'),
+                  trailing: LumiSwitch(
+                    value: u.badge == 'developer' || u.showBadgeName,
+                    onChanged: isSelf || u.badge == 'developer'
+                        ? (_) {}
+                        : (v) => _act(
+                            context,
+                            'badge_style',
+                            '@${u.username} name=$v',
+                            () => ref.update({'showBadgeName': v}),
+                            v ? 'Badge will show name' : 'Badge icon only'),
+                  ),
+                ),
               ),
               const SectionTitle('Actions'),
               GlowCard(
@@ -719,14 +744,14 @@ class AdminUserDetailPage extends StatelessWidget {
                               if (!context.mounted) return;
                               await _act(
                                   context,
-                                  'notify_user',
-                                  '@${u.username}: $t',
+                                 'notify_user',
+                                 '@${u.username}: $t',
                                   () => createNotification(
                                       from: me,
                                       toUid: u.uid,
                                       type: 'admin',
                                       text: t),
-                                  'Notification sent');
+                                 'Notification sent');
                             }),
                   MenuRow(
                       icon: CupertinoIcons.star_fill,
@@ -736,15 +761,15 @@ class AdminUserDetailPage extends StatelessWidget {
                           ? null
                           : () => _act(
                               context,
-                              'grant_premium_30d',
-                              '@${u.username}',
+                             'grant_premium_30d',
+                             '@${u.username}',
                               () => ref.update({
-                                    'badge': 'premium',
-                                    'premiumUntil': Timestamp.fromDate(
+                                   'badge': 'premium',
+                                   'premiumUntil': Timestamp.fromDate(
                                         DateTime.now()
-                                            .add(const Duration(days: 30))),
+                                           .add(const Duration(days: 30))),
                                   }),
-                              'Premium granted for 30 days ⭐')),
+                             'Premium granted for 30 days ')),
                   MenuRow(
                       icon: Icons.diamond,
                       title: 'Grant VIP (30 days)',
@@ -753,15 +778,15 @@ class AdminUserDetailPage extends StatelessWidget {
                           ? null
                           : () => _act(
                               context,
-                              'grant_vip_30d',
-                              '@${u.username}',
+                             'grant_vip_30d',
+                             '@${u.username}',
                               () => ref.update({
-                                    'badge': 'vip',
-                                    'premiumUntil': Timestamp.fromDate(
+                                   'badge': 'vip',
+                                   'premiumUntil': Timestamp.fromDate(
                                         DateTime.now()
-                                            .add(const Duration(days: 30))),
+                                           .add(const Duration(days: 30))),
                                   }),
-                              'VIP granted for 30 days 💎')),
+                             'VIP granted for 30 days ')),
                   MenuRow(
                       icon: CupertinoIcons.checkmark_seal_fill,
                       title: 'Verify user',
@@ -770,10 +795,10 @@ class AdminUserDetailPage extends StatelessWidget {
                           ? null
                           : () => _act(
                               context,
-                              'verify_user',
-                              '@${u.username}',
+                             'verify_user',
+                             '@${u.username}',
                               () => ref.update({'badge': 'verified'}),
-                              'User verified ✔️')),
+                             'User verified ')),
                   MenuRow(
                       icon: CupertinoIcons.shield_fill,
                       title: u.isAdmin ? 'Remove admin' : 'Make admin',
@@ -795,9 +820,9 @@ class AdminUserDetailPage extends StatelessWidget {
                               await _act(
                                   context,
                                   u.isAdmin ? 'remove_admin' : 'make_admin',
-                                  '@${u.username}',
+                                 '@${u.username}',
                                   () => ref.update({
-                                        'role': u.isAdmin ? 'user' : 'admin'
+                                       'role': u.isAdmin ? 'user' : 'admin'
                                       }),
                                   u.isAdmin
                                       ? 'Admin removed'
@@ -821,10 +846,10 @@ class AdminUserDetailPage extends StatelessWidget {
                           return;
                         }
                         final taken = await db
-                            .collection('users')
-                            .where('username', isEqualTo: name)
-                            .limit(1)
-                            .get();
+                           .collection('users')
+                           .where('username', isEqualTo: name)
+                           .limit(1)
+                           .get();
                         if (taken.docs.isNotEmpty) {
                           if (context.mounted) {
                             showToast(context, 'Username already taken',
@@ -835,10 +860,10 @@ class AdminUserDetailPage extends StatelessWidget {
                         if (!context.mounted) return;
                         await _act(
                             context,
-                            'reset_username',
-                            '@${u.username} -> @$name',
+                           'reset_username',
+                           '@${u.username} -> @$name',
                             () => ref.update({'username': name}),
-                            'Username changed to @$name');
+                           'Username changed to @$name');
                       }),
                   MenuRow(
                       icon: CupertinoIcons.photo_fill,
@@ -862,11 +887,11 @@ class AdminUserDetailPage extends StatelessWidget {
                           if (u.banned) {
                             await _act(
                                 context,
-                                'unban',
-                                '@${u.username}',
+                               'unban',
+                               '@${u.username}',
                                 () => ref.update(
                                     {'banned': false, 'banReason': ''}),
-                                'User unbanned');
+                               'User unbanned');
                             return;
                           }
                           final reason = await lumiTextDialog(context, title: 'Ban @${u.username}?',
@@ -877,18 +902,278 @@ class AdminUserDetailPage extends StatelessWidget {
                           if (!context.mounted) return;
                           await _act(
                               context,
-                              'ban',
-                              '@${u.username}: $reason',
+                             'ban',
+                             '@${u.username}: $reason',
                               () => ref.update({
-                                    'banned': true,
-                                    'banReason': reason.isEmpty
+                                   'banned': true,
+                                   'banReason': reason.isEmpty
                                         ? 'Violation of community guidelines'
                                         : reason,
-                                    'bannedAt':
+                                   'bannedAt':
                                         FieldValue.serverTimestamp(),
                                   }),
-                              'User banned');
+                             'User banned');
                         }),
+
+                  MenuRow(
+                      icon: CupertinoIcons.pencil,
+                      title: 'Edit name / bio',
+                      onTap: () async {
+                        final name = await lumiTextDialog(context,
+                            title: 'Edit name', initial: u.name);
+                        if (name == null || name.isEmpty || !context.mounted) {
+                          return;
+                        }
+                        final bio = await lumiTextDialog(context,
+                            title: 'Edit bio', initial: u.bio, maxLines: 3);
+                        if (bio == null || !context.mounted) return;
+                        await _act(context, 'edit_profile', '@${u.username}',
+                            () => ref.update({'name': name, 'bio': bio}),
+                            'Profile updated');
+                      }),
+                  MenuRow(
+                      icon: CupertinoIcons.photo_fill,
+                      title: 'Change profile photo',
+                      subtitle: 'Pick a photo for this user',
+                      color: const Color(0xFFEC4899),
+                      onTap: () async {
+                        try {
+                          final url = await pickAndUploadImage(
+                              kind: ImageCropKind.profile);
+                          if (url == null || !context.mounted) return;
+                          await _act(
+                              context,
+                              'edit_photo',
+                              '@${u.username}',
+                              () => ref.update({'photoUrl': url}),
+                              'Photo updated');
+                        } catch (e) {
+                          if (context.mounted) {
+                            showToast(context, e.toString(), error: true);
+                          }
+                        }
+                      }),
+                  MenuRow(
+                      icon: CupertinoIcons.mail,
+                      title: 'Send mail to user',
+                      color: const Color(0xFF38BDF8),
+                      onTap: isSelf
+                          ? null
+                          : () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                  builder: (_) =>
+                                      ComposeMailPage(me: me, toUser: u)))),
+                  MenuRow(
+                      icon: CupertinoIcons.lock_shield_fill,
+                      title: 'Send password reset email',
+                      subtitle: (d['email'] ?? '').toString(),
+                      color: const Color(0xFFF5C542),
+                      onTap: () async {
+                        final email = (d['email'] ?? '').toString();
+                        if (email.isEmpty) {
+                          showToast(context, 'No email on this profile',
+                              error: true);
+                          return;
+                        }
+                        await _act(
+                            context,
+                            'password_reset',
+                            '@${u.username}',
+                            () => auth.sendPasswordResetEmail(email: email),
+                            'Reset email sent');
+                      }),
+                  MenuRow(
+                      icon: CupertinoIcons.square_arrow_right,
+                      title: 'Force logout',
+                      subtitle: 'Signs the user out on next app open',
+                      color: const Color(0xFFFF6B6B),
+                      onTap: isSelf
+                          ? null
+                          : () => _act(
+                              context,
+                              'force_logout',
+                              '@${u.username}',
+                              () => ref.update({'forceLogout': true}),
+                              'User will be logged out')),
+                  MenuRow(
+                      icon: CupertinoIcons.clock_fill,
+                      title: 'Temporary ban',
+                      subtitle: 'Ban for 1, 7 or 30 days',
+                      color: const Color(0xFFFF6B6B),
+                      onTap: isSelf
+                          ? null
+                          : () async {
+                              final days = await lumiSheet<int>(context,
+                                  title: 'Temporary ban',
+                                  child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        for (final n in [1, 7, 30])
+                                          MenuRow(
+                                              icon: CupertinoIcons.clock,
+                                              title: '$n day${n == 1 ? '' : 's'}',
+                                              onTap: () =>
+                                                  Navigator.pop(context, n)),
+                                      ]));
+                              if (days == null || !context.mounted) return;
+                              await _act(
+                                  context,
+                                  'temp_ban_${days}d',
+                                  '@${u.username}',
+                                  () => ref.update({
+                                        'banned': true,
+                                        'banReason':
+                                            'Temporary ban ($days days)',
+                                        'banUntil': Timestamp.fromDate(
+                                            DateTime.now()
+                                                .add(Duration(days: days))),
+                                      }),
+                                  'Banned for $days days');
+                            }),
+                  MenuRow(
+                      icon: CupertinoIcons.speaker_slash_fill,
+                      title: u.shadowMuted ? 'Remove shadow mute' : 'Shadow mute',
+                      subtitle: 'Their posts are hidden from others',
+                      color: const Color(0xFF9AA3C7),
+                      onTap: isSelf
+                          ? null
+                          : () => _act(
+                              context,
+                              'shadow_mute',
+                              '@${u.username}',
+                              () => ref.update(
+                                  {'shadowMuted': !u.shadowMuted}),
+                              u.shadowMuted
+                                  ? 'Shadow mute removed'
+                                  : 'Shadow muted')),
+                  MenuRow(
+                      icon: CupertinoIcons.hand_raised_fill,
+                      title: u.postingLimited
+                          ? 'Allow posting'
+                          : 'Limit posting',
+                      subtitle: 'Block new posts/stories',
+                      color: const Color(0xFFF59E0B),
+                      onTap: isSelf
+                          ? null
+                          : () => _act(
+                              context,
+                              'posting_limit',
+                              '@${u.username}',
+                              () => ref.update(
+                                  {'postingLimited': !u.postingLimited}),
+                              u.postingLimited
+                                  ? 'Posting allowed'
+                                  : 'Posting limited')),
+                  MenuRow(
+                      icon: CupertinoIcons.star_fill,
+                      title: 'Set Premium/VIP expiry',
+                      subtitle: 'Choose days from today',
+                      color: const Color(0xFFF5C542),
+                      onTap: () async {
+                        final days = await lumiSheet<int>(context,
+                            title: 'Expiry in days',
+                            child: Column(mainAxisSize: MainAxisSize.min, children: [
+                              for (final n in [7, 30, 90, 365])
+                                MenuRow(
+                                    icon: CupertinoIcons.calendar,
+                                    title: '$n days',
+                                    onTap: () => Navigator.pop(context, n)),
+                            ]));
+                        if (days == null || !context.mounted) return;
+                        await _act(
+                            context,
+                            'set_expiry',
+                            '@${u.username} ${days}d',
+                            () => ref.update({
+                                  'premiumUntil': Timestamp.fromDate(
+                                      DateTime.now()
+                                          .add(Duration(days: days))),
+                                }),
+                            'Expiry set to $days days');
+                      }),
+                  MenuRow(
+                      icon: CupertinoIcons.list_bullet,
+                      title: 'Login activity',
+                      subtitle: 'Recent logins of this user',
+                      onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => LoginActivityPage(me: u)))),
+                  MenuRow(
+                      icon: CupertinoIcons.chart_bar_fill,
+                      title: 'Activity counts',
+                      subtitle: 'Posts, stories, groups, chats, mails',
+                      onTap: () async {
+                        Future<int> count(String col, String field) async {
+                          try {
+                            final q = await db
+                                .collection(col)
+                                .where(field, isEqualTo: uid)
+                                .get();
+                            return q.docs.length;
+                          } catch (_) {
+                            return 0;
+                          }
+                        }
+
+                        final posts = await count('posts', 'uid');
+                        final stories = await count('stories', 'uid');
+                        final mails = await count('mails', 'toUid');
+                        final calls = await count('calls', 'callerId');
+                        if (!context.mounted) return;
+                        await lumiDialog<void>(context,
+                            title: 'Activity counts',
+                            subtitle:
+                                'Posts $posts - Stories $stories - Mails received $mails - Calls made $calls',
+                            child: const SizedBox.shrink());
+                      }),
+                  MenuRow(
+                      icon: CupertinoIcons.arrow_2_circlepath,
+                      title: 'Reset streaks',
+                      subtitle: 'Clear chat streaks with this user',
+                      onTap: () async {
+                        final convs = await db
+                            .collection('conversations')
+                            .where('participants', arrayContains: uid)
+                            .get();
+                        for (final c in convs.docs) {
+                          await c.reference.set({
+                            'streakCount': 0,
+                            'streakDate': '',
+                            'streakPendingDate': '',
+                            'streakPendingUsers': <String>[],
+                          }, SetOptions(merge: true));
+                        }
+                        if (context.mounted) {
+                          showToast(context, 'Streaks reset');
+                        }
+                      }),
+                  MenuRow(
+                      icon: CupertinoIcons.arrow_down_doc_fill,
+                      title: 'Export user data',
+                      subtitle: 'Copy profile JSON',
+                      onTap: () async {
+                        final data = Map<String, dynamic>.from(d)
+                          ..remove('fcmToken');
+                        await Clipboard.setData(ClipboardData(
+                            text: const JsonEncoder.withIndent('  ').convert(
+                                data.map((k, v) => MapEntry(
+                                    k,
+                                    v is Timestamp
+                                        ? v.toDate().toIso8601String()
+                                        : v)))));
+                        if (context.mounted) {
+                          showToast(context, 'User data copied');
+                        }
+                      }),
+                  MenuRow(
+                      icon: CupertinoIcons.checkmark_seal_fill,
+                      title: 'Unverify user',
+                      color: const Color(0xFF38BDF8),
+                      onTap: () => _act(context, 'unverify', '@${u.username}',
+                          () => ref.update({'badge': 'none'}),
+                          'Badge removed')),
                   if (!isSelf)
                     MenuRow(
                         icon: CupertinoIcons.trash_fill,
@@ -898,8 +1183,8 @@ class AdminUserDetailPage extends StatelessWidget {
                         onTap: () async {
                           final ok = await lumiConfirm(
                               context,
-                              'Delete @${u.username}?',
-                              'This permanently deletes the profile. This cannot be undone.',
+                             'Delete @${u.username}?',
+                             'This permanently deletes the profile. This cannot be undone.',
                               action: 'Delete',
                               destructive: true);
                           if (!ok || !context.mounted) return;
@@ -946,7 +1231,7 @@ class _AdminContentPageState extends State<AdminContentPage> {
   Future<void> _delete(
       BuildContext context, String what, Future<void> Function() fn) async {
     final ok = await lumiConfirm(context, 'Delete $what?',
-        'This permanently deletes the $what for everyone.',
+       'This permanently deletes the $what for everyone.',
         action: 'Delete', destructive: true);
     if (!ok) return;
     try {
@@ -1099,17 +1384,17 @@ class _AdminContentPageState extends State<AdminContentPage> {
             var docs = [...(snap.data?.docs ?? [])];
             if (widget.onlyUid.isNotEmpty) {
               docs = docs
-                  .where((d) => d.data()['uid'] == widget.onlyUid)
-                  .toList();
+                 .where((d) => d.data()['uid'] == widget.onlyUid)
+                 .toList();
             }
             docs = docs
-                .where((d) => _match(
-                    '${d.data()['caption']} ${d.data()['username']}'))
-                .toList()
-              ..sort((a, b) => ((b.data()['createdAt'] as Timestamp?)
+               .where((d) => _match(
+                   '${d.data()['caption']} ${d.data()['username']}'))
+               .toList()
+             ..sort((a, b) => ((b.data()['createdAt'] as Timestamp?)
                           ?.millisecondsSinceEpoch ??
                       0)
-                  .compareTo((a.data()['createdAt'] as Timestamp?)
+                 .compareTo((a.data()['createdAt'] as Timestamp?)
                           ?.millisecondsSinceEpoch ??
                       0));
             if (docs.isEmpty) {
@@ -1129,7 +1414,7 @@ class _AdminContentPageState extends State<AdminContentPage> {
                     (d.data()['caption'] ?? 'Post').toString().isEmpty
                         ? 'Post'
                         : (d.data()['caption']).toString(),
-                    '@${d.data()['username'] ?? ''} • ❤️ ${List.from(d.data()['likes'] ?? const []).length} • 💬 ${d.data()['commentsCount'] ?? 0}',
+                   '@${d.data()['username'] ?? ''} •  ${List.from(d.data()['likes'] ?? const []).length} •  ${d.data()['commentsCount'] ?? 0}',
                     onTap: () => openPostById(context, widget.me, d.id),
                     onDelete: () =>
                         _delete(context, 'post', () => d.reference.delete()),
@@ -1143,13 +1428,13 @@ class _AdminContentPageState extends State<AdminContentPage> {
           stream: db.collection('stories').snapshots(),
           builder: (context, snap) {
             final docs = [...(snap.data?.docs ?? [])]
-                .where((d) =>
+               .where((d) =>
                     _match('${d.data()['caption']} ${d.data()['username']}'))
-                .toList()
-              ..sort((a, b) => ((b.data()['createdAt'] as Timestamp?)
+               .toList()
+             ..sort((a, b) => ((b.data()['createdAt'] as Timestamp?)
                           ?.millisecondsSinceEpoch ??
                       0)
-                  .compareTo((a.data()['createdAt'] as Timestamp?)
+                 .compareTo((a.data()['createdAt'] as Timestamp?)
                           ?.millisecondsSinceEpoch ??
                       0));
             if (docs.isEmpty) {
@@ -1165,12 +1450,12 @@ class _AdminContentPageState extends State<AdminContentPage> {
                   _row(
                     _thumb(
                         (d.data()['mediaUrl'] ?? d.data()['imageUrl'] ?? '')
-                            .toString(),
+                           .toString(),
                         video: d.data()['type'] == 'video'),
                     (d.data()['caption'] ?? 'Story').toString().isEmpty
                         ? 'Story'
                         : (d.data()['caption']).toString(),
-                    '@${d.data()['username'] ?? ''} • 👁 ${List.from(d.data()['viewers'] ?? const []).length} • ❤️ ${List.from(d.data()['likes'] ?? const []).length}',
+                   '@${d.data()['username'] ?? ''} •  ${List.from(d.data()['viewers'] ?? const []).length} •  ${List.from(d.data()['likes'] ?? const []).length}',
                     onDelete: () => _delete(
                         context, 'story', () => d.reference.delete()),
                   ),
@@ -1183,8 +1468,8 @@ class _AdminContentPageState extends State<AdminContentPage> {
           stream: db.collection('groups').snapshots(),
           builder: (context, snap) {
             final docs = [...(snap.data?.docs ?? [])]
-                .where((d) => _match((d.data()['name'] ?? '').toString()))
-                .toList();
+               .where((d) => _match((d.data()['name'] ?? '').toString()))
+               .toList();
             if (docs.isEmpty) {
               return const EmptyState(
                   icon: CupertinoIcons.person_3,
@@ -1201,7 +1486,7 @@ class _AdminContentPageState extends State<AdminContentPage> {
                         photoUrl: (d.data()['photoUrl'] ?? '').toString(),
                         size: 54),
                     (d.data()['name'] ?? 'Group').toString(),
-                    '${List.from(d.data()['members'] ?? const []).length} members • ${(d.data()['lastMessage'] ?? '').toString()}',
+                   '${List.from(d.data()['members'] ?? const []).length} members • ${(d.data()['lastMessage'] ?? '').toString()}',
                     onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
@@ -1227,8 +1512,8 @@ class _AdminContentPageState extends State<AdminContentPage> {
           stream: db.collection('channels').snapshots(),
           builder: (context, snap) {
             final docs = [...(snap.data?.docs ?? [])]
-                .where((d) => _match((d.data()['name'] ?? '').toString()))
-                .toList();
+               .where((d) => _match((d.data()['name'] ?? '').toString()))
+               .toList();
             if (docs.isEmpty) {
               return const EmptyState(
                   icon: CupertinoIcons.speaker_2,
@@ -1245,7 +1530,7 @@ class _AdminContentPageState extends State<AdminContentPage> {
                         photoUrl: (d.data()['photoUrl'] ?? '').toString(),
                         size: 54),
                     (d.data()['name'] ?? 'Channel').toString(),
-                    '${List.from(d.data()['followers'] ?? const []).length} followers • ${(d.data()['description'] ?? '').toString()}',
+                   '${List.from(d.data()['followers'] ?? const []).length} followers • ${(d.data()['description'] ?? '').toString()}',
                     onTap: () => Navigator.push(
                         context,
                         MaterialPageRoute(
@@ -1263,8 +1548,8 @@ class _AdminContentPageState extends State<AdminContentPage> {
           stream: db.collection('announcements').snapshots(),
           builder: (context, snap) {
             final docs = [...(snap.data?.docs ?? [])]
-                .where((d) => _match((d.data()['text'] ?? '').toString()))
-                .toList();
+               .where((d) => _match((d.data()['text'] ?? '').toString()))
+               .toList();
             if (docs.isEmpty) {
               return const EmptyState(
                   icon: CupertinoIcons.speaker_2,
@@ -1287,7 +1572,7 @@ class _AdminContentPageState extends State<AdminContentPage> {
                           color: Colors.white),
                     ),
                     (d.data()['text'] ?? 'Notice').toString(),
-                    'Notice • ${relativeTime(d.data()['createdAt'] as Timestamp?)}',
+                   'Notice • ${relativeTime(d.data()['createdAt'] as Timestamp?)}',
                     onDelete: () => _delete(context, 'notice',
                         () => d.reference.delete()),
                   ),
@@ -1399,7 +1684,7 @@ class AdminAppealsSection extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                          '${d.data()['name'] ?? ''} (@${d.data()['username'] ?? ''})',
+                         '${d.data()['name'] ?? ''} (@${d.data()['username'] ?? ''})',
                           style: const TextStyle(
                               color: textMain, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 6),
@@ -1411,9 +1696,9 @@ class AdminAppealsSection extends StatelessWidget {
                         Expanded(
                           child: lumiActionBtn('Approve & unban', () async {
                             await db
-                                .collection('users')
-                                .doc(d.id)
-                                .update({'banned': false, 'banReason': ''});
+                               .collection('users')
+                               .doc(d.id)
+                               .update({'banned': false, 'banReason': ''});
                             await d.reference.delete();
                             await adminLog(me, 'approve_appeal', d.id);
                             if (context.mounted) {
@@ -1457,9 +1742,9 @@ class AdminAppControl extends StatelessWidget {
         final cfg = snap.data?.data() ?? <String, dynamic>{};
         Future<void> setCfg(Map<String, dynamic> v, String log) async {
           await db
-              .collection('config')
-              .doc('app')
-              .set(v, SetOptions(merge: true));
+             .collection('config')
+             .doc('app')
+             .set(v, SetOptions(merge: true));
           await adminLog(me, log, v.toString());
         }
 
@@ -1486,7 +1771,7 @@ class AdminAppControl extends StatelessWidget {
                 subtitle: 'Lumi Chat v$appVersionName ($appVersionCode)'),
             toggle('Maintenance mode', 'Block non-admin users', 'maintenance'),
             toggle('Force update', 'Users must update to continue',
-                'forceUpdate'),
+               'forceUpdate'),
             const Divider(color: Color(0xFF232B4D)),
             toggle('Stories enabled', 'Story upload & viewing', 'flagStories',
                 def: true),
@@ -1500,7 +1785,7 @@ class AdminAppControl extends StatelessWidget {
                 icon: CupertinoIcons.arrow_down_circle_fill,
                 title: 'Update settings',
                 subtitle:
-                    'Latest ${cfg['latestVersionCode'] ?? 0} • Min ${cfg['minVersionCode'] ?? 0}',
+                   'Latest ${cfg['latestVersionCode'] ?? 0} • Min ${cfg['minVersionCode'] ?? 0}',
                 color: const Color(0xFF2DD4BF),
                 onTap: () => _updateSettings(context, cfg, setCfg)),
             MenuRow(
@@ -1531,10 +1816,10 @@ class AdminAppControl extends StatelessWidget {
                       maxLines: 3);
                   if (t == null) return;
                   final words = t
-                      .split(',')
-                      .map((e) => e.trim().toLowerCase())
-                      .where((e) => e.isNotEmpty)
-                      .toList();
+                     .split(',')
+                     .map((e) => e.trim().toLowerCase())
+                     .where((e) => e.isNotEmpty)
+                     .toList();
                   await setCfg({'bannedWords': words}, 'banned_words');
                   if (context.mounted) {
                     showToast(context, '${words.length} banned words saved');
@@ -1547,7 +1832,7 @@ class AdminAppControl extends StatelessWidget {
                 color: const Color(0xFFFF6B6B),
                 onTap: () async {
                   final ok = await lumiConfirm(context, 'Remove notice?',
-                      'The announcement banner will disappear for all users.',
+                     'The announcement banner will disappear for all users.',
                       action: 'Remove', destructive: true);
                   if (!ok) return;
                   try {
@@ -1578,11 +1863,11 @@ class AdminAppControl extends StatelessWidget {
         TextEditingController(text: (cfg['updateUrl'] ?? '').toString());
     final msgC = TextEditingController(
         text: (cfg['updateMessage'] ?? 'A new version is available. Please update.')
-            .toString());
+           .toString());
     final maintC = TextEditingController(
         text: (cfg['maintenanceMessage'] ??
-                'The app is under maintenance. Please check back soon.')
-            .toString());
+               'The app is under maintenance. Please check back soon.')
+           .toString());
     Widget field(String label, TextEditingController c, IconData icon,
             {TextInputType? type}) =>
         Padding(
@@ -1602,22 +1887,22 @@ class AdminAppControl extends StatelessWidget {
               type: TextInputType.number),
           field('Min version code (force)', minC, CupertinoIcons.number,
               type: TextInputType.number),
-          field('Update APK link (direct .apk)', urlC, CupertinoIcons.link),
+          field('Update APK link (direct.apk)', urlC, CupertinoIcons.link),
           field('Update message', msgC, CupertinoIcons.text_bubble),
           field('Maintenance message', maintC, CupertinoIcons.wrench),
         ]),
         actions: [
           lumiCancelBtn(context),
           lumiActionBtn(
-              'Save', () => Navigator.pop(context, true)),
+             'Save', () => Navigator.pop(context, true)),
         ]);
     if (ok == true) {
       await setCfg({
-        'latestVersionCode': int.tryParse(latestC.text.trim()) ?? 0,
-        'minVersionCode': int.tryParse(minC.text.trim()) ?? 0,
-        'updateUrl': urlC.text.trim(),
-        'updateMessage': msgC.text.trim(),
-        'maintenanceMessage': maintC.text.trim(),
+       'latestVersionCode': int.tryParse(latestC.text.trim()) ?? 0,
+       'minVersionCode': int.tryParse(minC.text.trim()) ?? 0,
+       'updateUrl': urlC.text.trim(),
+       'updateMessage': msgC.text.trim(),
+       'maintenanceMessage': maintC.text.trim(),
       }, 'update_settings');
       if (context.mounted) showToast(context, 'Settings saved');
     }
@@ -1668,22 +1953,22 @@ class _AdminStoragePageState extends State<AdminStoragePage> {
     try {
       final uri = Uri.parse('$r2UploadEndpoint/admin/storage/list').replace(
           queryParameters: {
-            'prefix': prefix,
+           'prefix': prefix,
             if (!reset && cursor != null) 'cursor': cursor!,
           });
       final res = await http
-          .get(uri, headers: await _headers())
-          .timeout(const Duration(seconds: 30));
+         .get(uri, headers: await _headers())
+         .timeout(const Duration(seconds: 30));
       final data = jsonDecode(res.body) as Map<String, dynamic>;
       if (res.statusCode != 200) {
         throw Exception(
             (data['error'] ?? 'Storage error ${res.statusCode}').toString());
       }
       final list = (data['objects'] as List? ?? const [])
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
+         .map((e) => Map<String, dynamic>.from(e as Map))
+         .toList();
       setState(() {
-        objects = reset ? list : [...objects, ...list];
+        objects = reset ? list : [...objects,...list];
         cursor = data['cursor']?.toString();
         if (data['truncated'] != true) cursor = null;
       });
@@ -1702,18 +1987,18 @@ class _AdminStoragePageState extends State<AdminStoragePage> {
   Future<void> _deleteObject(Map<String, dynamic> o) async {
     final key = (o['key'] ?? '').toString();
     final ok = await lumiConfirm(context, 'Delete file?',
-        '$key\n\nThis permanently deletes the file from Cloudflare storage.',
+       '$key\n\nThis permanently deletes the file from Cloudflare storage.',
         action: 'Delete', destructive: true);
     if (!ok) return;
     try {
       final res = await http
-          .post(Uri.parse('$r2UploadEndpoint/admin/storage/delete'),
+         .post(Uri.parse('$r2UploadEndpoint/admin/storage/delete'),
               headers: {
-                ...(await _headers()),
-                'content-type': 'application/json'
+               ...(await _headers()),
+               'content-type': 'application/json'
               },
               body: jsonEncode({'key': key}))
-          .timeout(const Duration(seconds: 30));
+         .timeout(const Duration(seconds: 30));
       if (res.statusCode != 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>;
         throw Exception((data['error'] ?? 'Delete failed').toString());
@@ -1752,7 +2037,7 @@ class _AdminStoragePageState extends State<AdminStoragePage> {
                   icon: CupertinoIcons.cloud,
                   title: 'Storage unavailable',
                   subtitle:
-                      '$error\n\nDeploy the updated Worker code, then tap refresh.')
+                     '$error\n\nDeploy the updated Worker code, then tap refresh.')
               : ListView(
                   padding: const EdgeInsets.fromLTRB(18, 8, 18, 26),
                   children: [
@@ -1839,7 +2124,7 @@ class _AdminStoragePageState extends State<AdminStoragePage> {
                                             fontSize: 13.5)),
                                     const SizedBox(height: 2),
                                     Text(
-                                        '${fmtBytes((o['size'] as num?) ?? 0)} • ${(o['contentType'] ?? '').toString()}',
+                                       '${fmtBytes((o['size'] as num?) ?? 0)} • ${(o['contentType'] ?? '').toString()}',
                                         style: const TextStyle(
                                             color: textDim, fontSize: 12)),
                                   ]),
@@ -1925,7 +2210,7 @@ class AdminLogPage extends StatelessWidget {
               ((b.data()['createdAt'] as Timestamp?)
                           ?.millisecondsSinceEpoch ??
                       0)
-                  .compareTo((a.data()['createdAt'] as Timestamp?)
+                 .compareTo((a.data()['createdAt'] as Timestamp?)
                           ?.millisecondsSinceEpoch ??
                       0));
           if (docs.isEmpty) {
@@ -1963,7 +2248,7 @@ class AdminLogPage extends StatelessWidget {
                                       color: textMain,
                                       fontWeight: FontWeight.w800)),
                               Text(
-                                  '${d.data()['adminName'] ?? ''} • ${d.data()['target'] ?? ''}',
+                                 '${d.data()['adminName'] ?? ''} • ${d.data()['target'] ?? ''}',
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
