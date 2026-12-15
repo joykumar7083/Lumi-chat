@@ -59,8 +59,8 @@ part 'update_admin.dart';
 // PackageInfo (see loadRealVersion). Update prompts compare against
 // the REAL versionCode, so a stale constant can never cause a
 // same-version update prompt.
-const int appVersionCode = 19;
-const String appVersionName = '1.18.0';
+const int appVersionCode = 20;
+const String appVersionName = '1.19.0';
 int realVersionCode = appVersionCode;
 String realVersionName = appVersionName;
 
@@ -672,6 +672,43 @@ String timeLabel(Timestamp? ts) {
   if (day == today) return hm();
   if (today.difference(day).inDays == 1) return 'Yesterday';
   return '${t.day}/${t.month}/${t.year % 100}';
+}
+
+/// WhatsApp-style ticks: 1 = sent to server, 2 grey = delivered to
+/// receiver phone, 2 blue = seen. Pending (no server time) = clock.
+class TickIcon extends StatelessWidget {
+  final bool pending;
+  final bool delivered;
+  final bool blue;
+  final double size;
+  const TickIcon(
+      {super.key,
+      this.pending = false,
+      this.delivered = false,
+      this.blue = false,
+      this.size = 15});
+  @override
+  Widget build(BuildContext context) {
+    if (pending) {
+      return Icon(CupertinoIcons.clock, size: size - 2, color: textDim);
+    }
+    final color = blue ? const Color(0xFF53BDEB) : textDim;
+    if (!delivered && !blue) {
+      return Icon(CupertinoIcons.checkmark, size: size, color: color);
+    }
+    return SizedBox(
+      width: size + 5,
+      height: size,
+      child: Stack(children: [
+        Positioned(
+            left: 0,
+            child: Icon(CupertinoIcons.checkmark, size: size, color: color)),
+        Positioned(
+            left: 5,
+            child: Icon(CupertinoIcons.checkmark, size: size, color: color)),
+      ]),
+    );
+  }
 }
 
 String lastSeenLabel(AppUser u) {
