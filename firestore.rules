@@ -15,12 +15,12 @@ service cloud.firestore {
     function isAdmin() {
       return signedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && myDoc().role == 'admin';
+        && myDoc().get('role', 'user') == 'admin';
     }
     function notBanned() {
       return signedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && myDoc().banned != true;
+        && myDoc().get('banned', false) != true;
     }
 
     // Profiles: signed-in users can read (needed for search + chat headers).
@@ -36,9 +36,12 @@ service cloud.firestore {
         && request.resource.data.badge == 'none';
       allow update: if isAdmin()
         || (notBanned() && request.auth.uid == uid
-            && request.resource.data.badge == resource.data.badge
-            && request.resource.data.role == resource.data.role
-            && request.resource.data.banned == resource.data.banned)
+            && request.resource.data.get('badge', 'none')
+                 == resource.data.get('badge', 'none')
+            && request.resource.data.get('role', 'user')
+                 == resource.data.get('role', 'user')
+            && request.resource.data.get('banned', false)
+                 == resource.data.get('banned', false))
         // Profile view counter: anyone signed-in may add exactly +1.
         || (notBanned() && request.auth.uid != uid
             && request.resource.data.diff(resource.data)
@@ -512,6 +515,25 @@ service cloud.firestore {
       allow create: if notBanned()
         && request.resource.data.uid == request.auth.uid;
       allow update, delete: if isAdmin();
+    }
+
+    // In-app mail: sender creates, sender/receiver read + update
+    // (read/star/trash flags), admin full access.
+    match /mails/{mid} {
+      allow read: if signedIn()
+        && (request.auth.uid == resource.data.fromUid
+            || request.auth.uid == resource.data.toUid || isAdmin());
+      allow create: if notBanned()
+        && request.resource.data.fromUid == request.auth.uid
+        && request.resource.data.toUid != request.auth.uid;
+      allow update: if signedIn()
+        && (isAdmin()
+            || request.auth.uid == resource.data.fromUid
+            || request.auth.uid == resource.data.toUid);
+      allow delete: if isAdmin()
+        || (signedIn()
+            && (request.auth.uid == resource.data.fromUid
+                || request.auth.uid == resource.data.toUid));
     }
 
     // Everything else: denied. No unauthenticated access anywhere.
