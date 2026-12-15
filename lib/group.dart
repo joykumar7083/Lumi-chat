@@ -86,7 +86,7 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
         ),
         Expanded(
           child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: db.collection('users').snapshots(),
+            stream: usersStream(),
             builder: (context, usersSnap) {
               final byId = <String, AppUser>{
                 for (final d in usersSnap.data?.docs ?? [])
@@ -96,6 +96,7 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
                 stream: db
                    .collection('friendships')
                    .where('users', arrayContains: widget.me.uid)
+                   .limit(100)
                    .snapshots(),
                 builder: (context, snap) {
                   final ids = <String>[
@@ -547,7 +548,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
                 stream: groupRef
                    .collection('groupMessages')
                    .orderBy('createdAt', descending: true)
-                   .limit(200)
+                   .limit(50)
                    .snapshots(),
                 builder: (context, snap) {
                   if (!snap.hasData) {
@@ -566,7 +567,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
                         subtitle: 'Send the first message to the group.');
                   }
                   return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                    stream: db.collection('users').snapshots(),
+                    stream: usersStream(),
                     builder: (context, usersSnap) {
                       final byId = <String, AppUser>{
                         for (final u in usersSnap.data?.docs ?? [])
@@ -814,19 +815,18 @@ class GroupInfoPage extends StatelessWidget {
 
   Future<void> _addMember(
       BuildContext context, List<String> members) async {
-    final usersSnap = await db.collection('users').get();
     final friendsSnap = await db
        .collection('friendships')
        .where('users', arrayContains: me.uid)
+       .limit(100)
        .get();
     final friendIds = <String>{
       for (final d in friendsSnap.docs)
        ...(List<String>.from(d.data()['users'] ?? const [])
            .where((x) => x != me.uid)),
     }.difference(members.toSet());
-    final candidates = usersSnap.docs
-       .map(AppUser.fromDoc)
-       .where((u) => friendIds.contains(u.uid))
+    final candidates = (await Future.wait(friendIds.map(cachedUser)))
+       .whereType<AppUser>()
        .toList();
     if (!context.mounted) return;
     if (candidates.isEmpty) {
@@ -893,7 +893,7 @@ class GroupInfoPage extends StatelessWidget {
           final admins = List<String>.from(g['admins'] ?? const []);
           final iAmAdmin = admins.contains(me.uid) || me.isAdmin;
           return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: db.collection('users').snapshots(),
+            stream: usersStream(),
             builder: (context, usersSnap) {
               final byId = <String, AppUser>{
                 for (final d in usersSnap.data?.docs ?? [])
