@@ -465,6 +465,64 @@ class CountDot extends StatelessWidget {
   }
 }
 
+/// Notification types that belong to Settings (security / account), NOT
+/// general social activity. Like/comment/follow/friend/story/call/message
+/// notifications must never light the Settings or Profile-tab dot — those
+/// live on the bell only.
+bool isSettingsNotification(String type) {
+  final t = type.toLowerCase();
+  // 'mail' excluded: unread mail is counted from the mails collection.
+  return t == 'login_alert' ||
+      t.contains('security') ||
+      t.contains('password') ||
+      t.contains('device') ||
+      t.contains('verified') ||
+      t.contains('appeal') ||
+      t.contains('ban') ||
+      t.contains('update');
+}
+
+/// Red dot for Settings entry + Profile tab: unread settings-related
+/// notifications + unread mail + 1 when an app update is available.
+class SettingsCountDot extends StatelessWidget {
+  final String uid;
+  const SettingsCountDot({super.key, required this.uid});
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: db.collection('notifications').where('toUid', isEqualTo: uid).snapshots(),
+      builder: (context, ns) {
+        final settingsUnread = (ns.data?.docs ?? [])
+            .where((d) =>
+                d.data()['read'] != true &&
+                isSettingsNotification((d.data()['type'] ?? '').toString()))
+            .length;
+        return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: db.collection('mails').where('toUid', isEqualTo: uid).snapshots(),
+          builder: (context, ms) {
+            final mailUnread = (ms.data?.docs ?? [])
+                .where((d) =>
+                    d.data()['read'] != true && d.data()['trashed'] != true)
+                .length;
+            return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: db.collection('config').doc('app').snapshots(),
+              builder: (context, cs) {
+                final cfg = cs.data?.data() ?? const <String, dynamic>{};
+                final latest = (cfg['latestVersionCode'] as num?)?.toInt() ?? 0;
+                final update = (latest > appVersionCode &&
+                        cfg['updatePublished'] != false)
+                    ? 1
+                    : 0;
+                return CountDot(count: settingsUnread + mailUnread + update);
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
 /// Premium settings/action row.
 class MenuRow extends StatelessWidget {
   final IconData icon;
