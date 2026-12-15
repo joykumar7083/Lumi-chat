@@ -246,6 +246,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             final reqs = await db
                                 .collection('followRequests')
                                 .where('toUid', isEqualTo: me.uid)
+                                .limit(100)
                                 .get();
                             if (reqs.docs.isNotEmpty) {
                               final batch = db.batch();
@@ -755,7 +756,7 @@ class _SettingsPageState extends State<SettingsPage> {
               MenuRow(
                   icon: CupertinoIcons.info_circle_fill,
                   title: 'About Lumi Chat',
-                  subtitle: 'Version $appVersionName ($appVersionCode)',
+                  subtitle: 'Version $realVersionName ($realVersionCode)',
                   onTap: () => _go(const AboutPage())),
             ]),
           ),
@@ -909,7 +910,7 @@ class _UserListSettingPageState extends State<UserListSettingPage> {
     return Scaffold(
       appBar: lumiAppBar(context, widget.title),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: db.collection('users').snapshots(),
+        stream: usersStream(),
         builder: (context, snap) {
           final users = (snap.data?.docs ?? [])
              .map(AppUser.fromDoc)
@@ -966,6 +967,7 @@ class CloseFriendsEditPage extends StatelessWidget {
         stream: db
            .collection('friendships')
            .where('users', arrayContains: me.uid)
+           .limit(100)
            .snapshots(),
         builder: (context, fs) {
           final friendIds = <String>[
@@ -977,6 +979,7 @@ class CloseFriendsEditPage extends StatelessWidget {
             stream: db
                .collection('closeFriends')
                .where('ownerUid', isEqualTo: me.uid)
+               .limit(100)
                .snapshots(),
             builder: (context, cs) {
               final closeIds = <String>{
@@ -1031,6 +1034,7 @@ class StarredMessagesPage extends StatelessWidget {
         stream: db
            .collection('starred')
            .where('uid', isEqualTo: me.uid)
+           .limit(50)
            .snapshots(),
         builder: (context, snap) {
           final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
@@ -1107,7 +1111,10 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
       body: Column(children: [
         Expanded(
           child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: ref.snapshots(),
+            stream: ref
+                .orderBy('createdAt', descending: true)
+                .limit(50)
+                .snapshots(),
             builder: (context, snap) {
               final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
                   ((a.data()['createdAt'] as Timestamp?)
@@ -1218,6 +1225,7 @@ class ScheduledMessagesPage extends StatelessWidget {
         stream: db
            .collection('scheduledMessages')
            .where('fromUid', isEqualTo: me.uid)
+           .limit(50)
            .snapshots(),
         builder: (context, snap) {
           final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
@@ -1302,7 +1310,7 @@ Future<void> scheduleMessageFlow(BuildContext context, AppUser me,
     if (context.mounted) showToast(context, 'Message scheduled ⏰');
     return;
   }
-  final usersSnap = await db.collection('users').get();
+  final usersSnap = await usersStream().first;
   if (!context.mounted) return;
   final users = usersSnap.docs
      .map(AppUser.fromDoc)
@@ -1370,6 +1378,7 @@ Future<void> sendDueScheduledMessages(AppUser me) async {
     final snap = await db
        .collection('scheduledMessages')
        .where('fromUid', isEqualTo: me.uid)
+       .limit(50)
        .get();
     for (final d in snap.docs) {
       final sendAt = d.data()['sendAt'] as Timestamp?;
@@ -1468,7 +1477,7 @@ class RemindersPage extends StatelessWidget {
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream:
-            db.collection('reminders').where('uid', isEqualTo: me.uid).snapshots(),
+            db.collection('reminders').where('uid', isEqualTo: me.uid).limit(50).snapshots(),
         builder: (context, snap) {
           final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
               ((a.data()['remindAt'] as Timestamp?)?.millisecondsSinceEpoch ??
@@ -1575,13 +1584,14 @@ class _GlobalMessageSearchPageState extends State<GlobalMessageSearchPage> {
           : (await db
                  .collection('conversations')
                  .where('participants', arrayContains: widget.me.uid)
+                 .limit(50)
                  .get())
              .docs;
       for (final c in convs) {
         final msgs = await c.reference
            .collection('messages')
            .orderBy('createdAt', descending: true)
-           .limit(200)
+           .limit(50)
            .get();
         for (final m in msgs.docs) {
           if ((m.data()['text'] ?? '')
@@ -1672,7 +1682,7 @@ class PostInsightsPage extends StatelessWidget {
       appBar: lumiAppBar(context, 'Post insights '),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream:
-            db.collection('posts').where('uid', isEqualTo: me.uid).snapshots(),
+            db.collection('posts').where('uid', isEqualTo: me.uid).limit(100).snapshots(),
         builder: (context, snap) {
           final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
               ((b.data()['createdAt'] as Timestamp?)?.millisecondsSinceEpoch ??
@@ -1770,6 +1780,7 @@ class StoryInsightsPage extends StatelessWidget {
         stream: db
            .collection('stories')
            .where('uid', isEqualTo: me.uid)
+           .limit(100)
            .snapshots(),
         builder: (context, snap) {
           final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
@@ -1848,6 +1859,7 @@ class StoryArchivePage extends StatelessWidget {
         stream: db
            .collection('stories')
            .where('uid', isEqualTo: me.uid)
+           .limit(100)
            .snapshots(),
         builder: (context, snap) {
           final docs = (snap.data?.docs ?? []).where((d) {
@@ -1909,6 +1921,7 @@ class LoginActivityPage extends StatelessWidget {
         stream: db
            .collection('loginActivity')
            .where('uid', isEqualTo: me.uid)
+           .limit(50)
            .snapshots(),
         builder: (context, snap) {
           final docs = [...(snap.data?.docs ?? [])]..sort((a, b) =>
@@ -2038,7 +2051,7 @@ class AboutPage extends StatelessWidget {
                     fontSize: 30,
                     fontWeight: FontWeight.w900)),
             const SizedBox(height: 6),
-            const Text('Version $appVersionName ($appVersionCode)',
+            Text('Version $realVersionName ($realVersionCode)',
                 style: TextStyle(color: textDim)),
             const SizedBox(height: 14),
             const Text(
@@ -2137,6 +2150,7 @@ class BirthdayBanner extends StatelessWidget {
       stream: db
          .collection('users')
          .where('birthday', isEqualTo: today)
+         .limit(30)
          .snapshots(),
       builder: (context, snap) {
         final people = (snap.data?.docs ?? [])
