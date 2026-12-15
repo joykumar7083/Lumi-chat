@@ -240,6 +240,50 @@ async function adminBroadcast(request, env) {
   return Response.json({ ok: true, sent, total: tokens.length });
 }
 
+const MAX_APK_BYTES = 300 * 1024 * 1024;
+
+/// Admin-only APK upload for in-app updates. Streams the request body
+/// straight into R2 (no arrayBuffer, so 40MB+ APKs are fine) under
+/// updates/ with the version in the key. Auth: same requireAdmin check
+/// as the storage endpoints (Firebase ID token + role == admin).
+async function adminUploadApk(request, env) {
+  const auth = await requireAdmin(request, env);
+  if (auth instanceof Response) return auth;
+  const url = new URL(request.url);
+  const versionCode = (url.searchParams.get('versionCode') || '')
+    .replace(/[^0-9]/g, '').slice(0, 10);
+  const versionName = (url.searchParams.get('versionName') || '')
+    .replace(/[^0-9A-Za-z.+-]/g, '').slice(0, 24);
+  const len = Number(request.headers.get('content-length') || 0);
+  if (!len || len > MAX_APK_BYTES) {
+    return Response.json(
+      { error: 'APK missing or larger than 300MB' }, { status: 400 });
+  }
+  if (!request.body) {
+    return Response.json({ error: 'Empty body' }, { status: 400 });
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const key = 'updates/lumi-chat' +
+    (versionName ? '-v' + versionName : '') +
+    (versionCode ? '-' + versionCode : '') +
+    '-' + stamp + '.apk';
+  await env.BUCKET.put(key, request.body, {
+    httpMetadata: {
+      contentType: 'application/vnd.android.package-archive',
+      contentDisposition: 'attachment; filename="lumi-chat' +
+        (versionName ? '-v' + versionName : '') + '.apk"',
+    },
+  });
+  return Response.json({
+    ok: true,
+    url: PUBLIC_BASE + '/' + key,
+    key,
+    size: len,
+    versionCode: versionCode ? Number(versionCode) : null,
+    versionName,
+  });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -254,6 +298,9 @@ export default {
     }
     if (request.method === 'POST' && url.pathname === '/admin/broadcast') {
       return adminBroadcast(request, env);
+    }
+    if (request.method === 'POST' && url.pathname === '/admin/upload-apk') {
+      return adminUploadApk(request, env);
     }
     if (request.method !== 'POST') {
       return new Response('Lumi Chat upload worker', { status: 200 });
