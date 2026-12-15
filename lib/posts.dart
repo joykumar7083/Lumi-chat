@@ -356,6 +356,7 @@ class FeedPage extends StatelessWidget {
             stream: db
                .collection('follows')
                .where('followerUid', isEqualTo: me.uid)
+               .limit(100)
                .snapshots(),
             builder: (context, folSnap) {
               final followingIds = <String>{
@@ -363,7 +364,7 @@ class FeedPage extends StatelessWidget {
                   d.data()['followingUid'].toString()
               };
               return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: db.collection('posts').snapshots(),
+            stream: postsStream(),
             builder: (context, snap) {
               if (snap.hasError) {
                 return EmptyState(
@@ -429,7 +430,11 @@ class ActiveNowRow extends StatelessWidget {
       valueListenable: blockedEitherUids,
       builder: (context, blocked, _) =>
           StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: db.collection('users').where('online', isEqualTo: true).snapshots(),
+      stream: db
+          .collection('users')
+          .where('online', isEqualTo: true)
+          .limit(30)
+          .snapshots(),
       builder: (context, snap) {
         final users = (snap.data?.docs ?? [])
            .map(AppUser.fromDoc)
@@ -1095,8 +1100,11 @@ class _CommentsPageState extends State<CommentsPage> {
     return Column(children: [
       Expanded(
         child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-          stream:
-              widget.postDoc.reference.collection('comments').snapshots(),
+          stream: widget.postDoc.reference
+              .collection('comments')
+              .orderBy('createdAt', descending: true)
+              .limit(50)
+              .snapshots(),
           builder: (context, snap) {
             final filterWords = prefStringList('commentFilter')
                .map((w) => w.toLowerCase())
@@ -1261,7 +1269,7 @@ class _ExplorePageState extends State<ExplorePage> {
               ? PostGrid(me: me, hashtag: query.substring(1))
               : query.isNotEmpty
               ? StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: db.collection('users').snapshots(),
+                  stream: usersStream(),
                   builder: (context, snap) {
                     final users = (snap.data?.docs ?? [])
                        .map(AppUser.fromDoc)
@@ -1270,6 +1278,7 @@ class _ExplorePageState extends State<ExplorePage> {
                             !u.banned &&
                             (u.name.toLowerCase().contains(query) ||
                                 u.username.toLowerCase().contains(query)))
+                       .take(30)
                        .toList();
                     if (users.isEmpty) {
                       return const EmptyState(
@@ -1320,7 +1329,7 @@ class SuggestedUsers extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: db.collection('users').snapshots(),
+      stream: usersStream(),
       builder: (context, snap) {
         var users = (snap.data?.docs ?? [])
            .map(AppUser.fromDoc)
@@ -1417,10 +1426,47 @@ class PostGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Profile grid: bounded own-posts query (30) merged with accepted
+    // collab posts (30), instead of streaming every post. Explore /
+    // hashtag grids share the capped postsStream() with feed + reels.
+    if (uid != null && hashtag == null) {
+      return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: db
+            .collection('posts')
+            .where('uid', isEqualTo: uid)
+            .limit(30)
+            .snapshots(),
+        builder: (context, ownSnap) =>
+            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+          stream: db
+              .collection('posts')
+              .where('collabUid', isEqualTo: uid)
+              .where('collabStatus', isEqualTo: 'accepted')
+              .limit(30)
+              .snapshots(),
+          builder: (context, collabSnap) {
+            final seen = <String>{};
+            final merged = <QueryDocumentSnapshot<Map<String, dynamic>>>[
+              for (final d in [
+                ...(ownSnap.data?.docs ?? []),
+                ...(collabSnap.data?.docs ?? []),
+              ])
+                if (seen.add(d.id)) d,
+            ];
+            return _grid(context, merged);
+          },
+        ),
+      );
+    }
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: db.collection('posts').snapshots(),
-      builder: (context, snap) {
-        var docs = [...(snap.data?.docs ?? [])];
+      stream: postsStream(),
+      builder: (context, snap) => _grid(context, [...(snap.data?.docs ?? [])]),
+    );
+  }
+
+  Widget _grid(BuildContext context,
+      List<QueryDocumentSnapshot<Map<String, dynamic>>> allDocs) {
+        var docs = [...allDocs];
         if (hashtag != null) {
           docs = docs
              .where((d) =>
@@ -1464,6 +1510,7 @@ class PostGrid extends StatelessWidget {
                     (a.data()['createdAt'] as Timestamp?)
                             ?.millisecondsSinceEpoch ??
                         0));
+        if (uid != null && docs.length > 30) docs = docs.sublist(0, 30);
         if (docs.isEmpty) {
           return const EmptyState(
               icon: CupertinoIcons.photo_on_rectangle,
@@ -1515,8 +1562,6 @@ class PostGrid extends StatelessWidget {
             );
           },
         );
-      },
-    );
   }
 }
 
@@ -1600,7 +1645,7 @@ class ReelsPage extends StatelessWidget {
     return Scaffold(
       backgroundColor: Colors.black,
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: db.collection('posts').snapshots(),
+        stream: postsStream(),
         builder: (context, snap) {
           final docs = (snap.data?.docs ?? [])
              .where((d) =>
@@ -1784,7 +1829,11 @@ class SavedPostsPage extends StatelessWidget {
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream:
-            db.collection('saves').where('uid', isEqualTo: me.uid).snapshots(),
+            db
+                .collection('saves')
+                .where('uid', isEqualTo: me.uid)
+                .limit(100)
+                .snapshots(),
         builder: (context, ss) {
           final ids = <String>{
             for (final d in ss.data?.docs ?? [])
@@ -1797,7 +1846,7 @@ class SavedPostsPage extends StatelessWidget {
                 subtitle: 'Tap the bookmark on a post to save it here.');
           }
           return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-            stream: db.collection('posts').snapshots(),
+            stream: postsStream(),
             builder: (context, ps) {
               final docs = (ps.data?.docs ?? [])
                  .where((d) => ids.contains(d.id))
@@ -1824,7 +1873,12 @@ class HighlightsRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: db.collection('stories').where('uid', isEqualTo: uid).snapshots(),
+      stream: db
+          .collection('stories')
+          .where('uid', isEqualTo: uid)
+          .where('highlight', isEqualTo: true)
+          .limit(30)
+          .snapshots(),
       builder: (context, snap) {
         final docs = (snap.data?.docs ?? [])
            .where((d) => d.data()['highlight'] == true)
@@ -1891,22 +1945,60 @@ class HighlightsRow extends StatelessWidget {
   }
 }
 
-/// Post count stat (profile).
-class PostCountStat extends StatelessWidget {
+/// Post count stat (profile). Count-only: aggregation queries via
+/// countOf() instead of streaming every post; a display override
+/// skips the query entirely. Future is cached in State so rebuilds
+/// do not re-run the aggregation.
+class PostCountStat extends StatefulWidget {
   final String uid;
   final int overrideCount;
   const PostCountStat({super.key, required this.uid, this.overrideCount = -1});
   @override
+  State<PostCountStat> createState() => _PostCountStatState();
+}
+
+class _PostCountStatState extends State<PostCountStat> {
+  late Future<int> _count;
+
+  Future<int> _load() async {
+    final own =
+        await countOf(db.collection('posts').where('uid', isEqualTo: widget.uid));
+    final collab = await countOf(db
+        .collection('posts')
+        .where('collabUid', isEqualTo: widget.uid)
+        .where('collabStatus', isEqualTo: 'accepted'));
+    return own + collab;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    // Display override shown as-is: no aggregation query at all.
+    _count = widget.overrideCount >= 0 ? Future.value(0) : _load();
+  }
+
+  @override
+  void didUpdateWidget(PostCountStat old) {
+    super.didUpdateWidget(old);
+    if (old.uid != widget.uid && widget.overrideCount < 0) _count = _load();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: db.collection('posts').snapshots(),
-      builder: (context, snap) => Column(children: [
-        Text(overrideCount >= 0 ? formatCount(overrideCount) : '${(snap.data?.docs ?? []).where((d) => d.data()['uid'] == uid || (d.data()['collabUid'] == uid && d.data()['collabStatus'] == 'accepted')).length}',
-            style: const TextStyle(
-                color: textMain, fontSize: 20, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 2),
-        const Text('Posts', style: TextStyle(color: textDim, fontSize: 12.5)),
-      ]),
+    Widget col(String value) => Column(children: [
+          Text(value,
+              style: const TextStyle(
+                  color: textMain, fontSize: 20, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 2),
+          const Text('Posts',
+              style: TextStyle(color: textDim, fontSize: 12.5)),
+        ]);
+    if (widget.overrideCount >= 0) {
+      return col(formatCount(widget.overrideCount));
+    }
+    return FutureBuilder<int>(
+      future: _count,
+      builder: (context, snap) => col('${snap.data ?? 0}'),
     );
   }
 }
@@ -1934,6 +2026,7 @@ class MutualFriendsLabel extends StatelessWidget {
     Stream<Set<String>> friendsOf(String uid) => db
        .collection('friendships')
        .where('users', arrayContains: uid)
+       .limit(100)
        .snapshots()
        .map((snap) => <String>{
               for (final d in snap.docs)
