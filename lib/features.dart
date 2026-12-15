@@ -817,6 +817,7 @@ class MessageBubble extends StatelessWidget {
     final deleted = data['deleted'] == true;
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: card,
       shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
@@ -838,7 +839,11 @@ class MessageBubble extends StatelessWidget {
         }
 
         return SafeArea(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+                maxHeight: MediaQuery.of(ctx).size.height * 0.82),
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
             const SizedBox(height: 14),
             if (!deleted)
               Row(
@@ -905,7 +910,7 @@ class MessageBubble extends StatelessWidget {
                 });
                 if (context.mounted) showToast(context, 'Starred');
               }),
-            if (!deleted && mine && data['type'] == 'text')
+            if (!deleted && mine && (data['type'] == 'text' || data['type'] == null) && (data['text'] ?? '').toString().isNotEmpty)
               item(CupertinoIcons.pencil, 'Edit message', () async {
                 final t = await lumiTextDialog(context,
                     title: 'Edit message',
@@ -976,7 +981,9 @@ class MessageBubble extends StatelessWidget {
                 await docRef.update({'deleted': true, 'text': ''});
               }, danger: true),
             const SizedBox(height: 10),
-          ]),
+              ]),
+            ),
+          ),
         );
       },
     );
@@ -987,19 +994,46 @@ class MessageBubble extends StatelessWidget {
     final mine = data['senderId'] == me.uid;
     final deleted = data['deleted'] == true;
     if (data['type'] == 'call' && !deleted) {
+      final callStatus = (data['callStatus'] ?? '').toString();
+      final dur = (data['durationSec'] as num?)?.toInt() ?? 0;
+      final label = (data['text'] ?? '').toString().isNotEmpty
+          ? data['text'].toString()
+          : callStatus == 'missed'
+              ? 'Missed audio call'
+              : callStatus == 'declined'
+                  ? 'Audio call declined'
+                  : dur > 0
+                      ? 'Audio call ended \u2022 ${callDurationWords(dur)}'
+                      : 'Audio call ended';
+      final bad = callStatus == 'missed' || callStatus == 'declined';
+      final t = data['createdAt'] as Timestamp?;
       return Center(
         child: Container(
           margin: const EdgeInsets.only(bottom: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
           decoration: BoxDecoration(
               color: card,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(color: const Color(0xFF2A3358))),
-          child: Text((data['text'] ?? ' Audio call').toString(),
-              style: const TextStyle(
-                  color: textDim,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(
+                bad
+                    ? CupertinoIcons.phone_down_fill
+                    : CupertinoIcons.phone_fill,
+                color: bad ? const Color(0xFFFF6B6B) : const Color(0xFF22C55E),
+                size: 15),
+            const SizedBox(width: 7),
+            Text(label,
+                style: TextStyle(
+                    color: bad ? const Color(0xFFFF6B6B) : textDim,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700)),
+            if (t != null) ...[
+              const SizedBox(width: 8),
+              Text(timeLabel(t),
+                  style: const TextStyle(color: textDim, fontSize: 11.5)),
+            ],
+          ]),
         ),
       );
     }
@@ -1916,6 +1950,18 @@ class StoryRow extends StatelessWidget {
                 };
                 return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: db
+                 .collection('friendships')
+                 .where('users', arrayContains: me.uid)
+                 .snapshots(),
+              builder: (context, frSnap) {
+                final friendIds = <String>{
+                  for (final d in frSnap.data?.docs ?? [])
+                    for (final u in List<String>.from(
+                        d.data()['users'] ?? const []))
+                      if (u != me.uid) u
+                };
+                return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: db
                  .collection('blockedUsers')
                  .where('blockerUid', isEqualTo: me.uid)
                  .snapshots(),
@@ -1931,6 +1977,10 @@ class StoryRow extends StatelessWidget {
                   final uid = data['uid'].toString();
                   if (blocked.contains(uid)) return false;
                   if (hiddenFromMe(uid)) return false;
+                  // Friend-only stories: own + friends (+ admin sees all).
+                  if (uid != me.uid && !me.isAdmin && !friendIds.contains(uid)) {
+                    return false;
+                  }
                   // Owner hid their story from me (their settings list).
                   final ownerHide = List<String>.from(
                       ((data['hideFrom'] as List?) ?? const []));
@@ -2091,6 +2141,8 @@ class StoryRow extends StatelessWidget {
                 );
               },
                 );
+              },
+            );
               },
             );
           },
