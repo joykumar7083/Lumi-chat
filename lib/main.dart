@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -24,6 +25,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:open_filex/open_filex.dart';
+import 'package:gal/gal.dart';
 
 part 'features.dart';
 part 'chat.dart';
@@ -38,6 +40,7 @@ part 'call.dart';
 part 'ui.dart';
 part 'admin.dart';
 part 'settings.dart';
+part 'plus.dart';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -45,16 +48,16 @@ part 'settings.dart';
 
 // Final rules: no admin bootstrap. New accounts are plain users;
 // only an existing admin can grant badges/roles from the Admin tab.
-const int appVersionCode = 10;
-const String appVersionName = '1.9.0';
+const int appVersionCode = 11;
+const String appVersionName = '1.10.0';
 
 /// Cloudflare Worker that receives raw image bytes and stores them in the
 /// R2 bucket `lumi-chat-media` (secret key stays server-side, never in app).
 /// POST bytes with content-type image/* -> JSON {url, key}.
 const String r2UploadEndpoint =
-    'https://lumi-upload.serverzenox.workers.dev';
+   'https://lumi-upload.serverzenox.workers.dev';
 const String r2PublicBase =
-    'https://pub-6e969b7e65194142ba95b4a1f7cb1f72.r2.dev';
+   'https://pub-6e969b7e65194142ba95b4a1f7cb1f72.r2.dev';
 
 const Color bg = Color(0xFF0B0E1A);
 const Color card = Color(0xFF151A2E);
@@ -96,9 +99,9 @@ Future<void> pushNotify(String toUid, String title, String body,
     final token = (doc.data()?['fcmToken'] ?? '').toString();
     if (token.isEmpty) return;
     final fullData = <String, String>{
-      ...data,
-      'title': title,
-      'body': body,
+     ...data,
+     'title': title,
+     'body': body,
       if (avatarUrl.isNotEmpty) 'avatarUrl': avatarUrl,
       if (senderUid.isNotEmpty) 'senderUid': senderUid,
       if (senderName.isNotEmpty) 'senderName': senderName,
@@ -106,17 +109,17 @@ Future<void> pushNotify(String toUid, String title, String body,
       if (messageId.isNotEmpty) 'messageId': messageId,
     };
     await http
-        .post(
+       .post(
           Uri.parse('$r2UploadEndpoint/notify'),
           headers: {'content-type': 'application/json'},
           body: jsonEncode({
-            'token': token,
-            'title': title,
-            'body': body,
-            'data': fullData
+           'token': token,
+           'title': title,
+           'body': body,
+           'data': fullData
           }),
         )
-        .timeout(const Duration(seconds: 10));
+       .timeout(const Duration(seconds: 10));
   } catch (_) {}
 }
 
@@ -182,6 +185,10 @@ class AppUser {
   final String birthday;
   final String profileLink;
   final int profileViews;
+  final bool showBadgeName;
+  final bool shadowMuted;
+  final bool postingLimited;
+  final Timestamp? banUntil;
 
   const AppUser({
     required this.uid,
@@ -201,6 +208,10 @@ class AppUser {
     this.birthday = '',
     this.profileLink = '',
     this.profileViews = 0,
+    this.showBadgeName = false,
+    this.shadowMuted = false,
+    this.postingLimited = false,
+    this.banUntil,
   });
 
   factory AppUser.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -223,6 +234,10 @@ class AppUser {
       birthday: (d['birthday'] ?? '').toString(),
       profileLink: (d['profileLink'] ?? '').toString(),
       profileViews: (d['profileViews'] as num?)?.toInt() ?? 0,
+      showBadgeName: d['showBadgeName'] == true,
+      shadowMuted: d['shadowMuted'] == true,
+      postingLimited: d['postingLimited'] == true,
+      banUntil: d['banUntil'] as Timestamp?,
     );
   }
 
@@ -230,10 +245,10 @@ class AppUser {
 }
 
 Stream<AppUser?> userStream(String uid) => db
-    .collection('users')
-    .doc(uid)
-    .snapshots()
-    .map((d) => d.exists ? AppUser.fromDoc(d) : null);
+   .collection('users')
+   .doc(uid)
+   .snapshots()
+   .map((d) => d.exists ? AppUser.fromDoc(d) : null);
 
 
 String convIdFor(String a, String b) {
@@ -250,9 +265,9 @@ String convIdFor(String a, String b) {
 // ---------------------------------------------------------------------------
 
 String dateKey(DateTime d) =>
-    '${d.year.toString().padLeft(4, '0')}-'
-    '${d.month.toString().padLeft(2, '0')}-'
-    '${d.day.toString().padLeft(2, '0')}';
+   '${d.year.toString().padLeft(4, '0')}-'
+   '${d.month.toString().padLeft(2, '0')}-'
+   '${d.day.toString().padLeft(2, '0')}';
 
 /// Streak only counts if the last completed day is today or yesterday.
 int effectiveStreak(Map<String, dynamic> d) {
@@ -267,10 +282,10 @@ int effectiveStreak(Map<String, dynamic> d) {
 
 Future<void> sendFriendRequest(AppUser me, AppUser other) async {
   await db.collection('friendRequests').doc('${me.uid}_${other.uid}').set({
-    'fromUid': me.uid,
-    'toUid': other.uid,
-    'status': 'pending',
-    'createdAt': FieldValue.serverTimestamp(),
+   'fromUid': me.uid,
+   'toUid': other.uid,
+   'status': 'pending',
+   'createdAt': FieldValue.serverTimestamp(),
   });
   await createNotification(
     from: me,
@@ -291,8 +306,8 @@ Future<void> acceptFriendRequest(AppUser me, AppUser from) async {
   // Rules require users[0]_users[1] == doc id, so the pair MUST be sorted.
   final pair = [me.uid, from.uid]..sort();
   batch.set(db.collection('friendships').doc(pair.join('_')), {
-    'users': pair,
-    'createdAt': FieldValue.serverTimestamp(),
+   'users': pair,
+   'createdAt': FieldValue.serverTimestamp(),
   });
   batch.delete(db.collection('friendRequests').doc('${from.uid}_${me.uid}'));
   await batch.commit();
@@ -321,10 +336,10 @@ Future<void> unfriend(String me, String other) async {
 Future<void> followUser(AppUser me, AppUser other) async {
   if (other.isPrivate) {
     await db.collection('followRequests').doc('${me.uid}_${other.uid}').set({
-      'fromUid': me.uid,
-      'toUid': other.uid,
-      'status': 'pending',
-      'createdAt': FieldValue.serverTimestamp(),
+     'fromUid': me.uid,
+     'toUid': other.uid,
+     'status': 'pending',
+     'createdAt': FieldValue.serverTimestamp(),
     });
     await createNotification(
       from: me,
@@ -335,9 +350,9 @@ Future<void> followUser(AppUser me, AppUser other) async {
     return;
   }
   await db.collection('follows').doc('${me.uid}_${other.uid}').set({
-    'followerUid': me.uid,
-    'followingUid': other.uid,
-    'createdAt': FieldValue.serverTimestamp(),
+   'followerUid': me.uid,
+   'followingUid': other.uid,
+   'createdAt': FieldValue.serverTimestamp(),
   });
   await createNotification(
     from: me,
@@ -354,10 +369,10 @@ Future<void> setCloseFriend(String me, String other, bool close) async {
   final ref = db.collection('closeFriends').doc('${me}_$other');
   if (close) {
     await ref.set({
-      'ownerUid': me,
-      'friendUid': other,
-      'pairId': convIdFor(me, other),
-      'createdAt': FieldValue.serverTimestamp(),
+     'ownerUid': me,
+     'friendUid': other,
+     'pairId': convIdFor(me, other),
+     'createdAt': FieldValue.serverTimestamp(),
     });
   } else {
     await ref.delete();
@@ -539,6 +554,13 @@ class ImageViewerPage extends StatelessWidget {
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
         elevation: 0,
+        actions: [
+          IconButton(
+            icon: const Icon(CupertinoIcons.arrow_down_circle_fill),
+            tooltip: 'Download to gallery',
+            onPressed: () => downloadMedia(context, url),
+          ),
+        ],
       ),
       body: Center(
         child: InteractiveViewer(
@@ -597,37 +619,58 @@ Future<bool> confirmDialog(BuildContext context, String title, String body,
 
 class BadgePill extends StatelessWidget {
   final String badge;
-  const BadgePill({super.key, required this.badge});
+  final bool showName;
+  const BadgePill({super.key, required this.badge, this.showName = false});
 
   @override
   Widget build(BuildContext context) {
-    final (label, icon, color) = switch (badge) {
-      'developer' => ('Developer', Icons.emoji_events, const Color(0xFFF5C542)),
-      'moderator' => ('Moderator', CupertinoIcons.shield_fill, const Color(0xFF4F8CFF)),
-      'vip' => ('VIP', Icons.diamond, const Color(0xFF2DD4BF)),
-      'premium' => ('Premium', CupertinoIcons.star_fill, const Color(0xFFA78BFA)),
-      'verified' => ('Verified', CupertinoIcons.checkmark_seal_fill, const Color(0xFF38BDF8)),
-      _ => ('', CupertinoIcons.circle, Colors.transparent),
+    final (label, icon, colors) = switch (badge) {
+     'developer' => ('Developer', Icons.workspace_premium,
+          const [Color(0xFFFFE29A), Color(0xFFF5C542), Color(0xFFB8860B)]),
+     'moderator' => ('Moderator', CupertinoIcons.shield_fill,
+          const [Color(0xFF93C5FD), Color(0xFF4F8CFF), Color(0xFF1D4ED8)]),
+     'vip' => ('VIP', Icons.diamond,
+          const [Color(0xFF99F6E4), Color(0xFF2DD4BF), Color(0xFF0F766E)]),
+     'premium' => ('Premium', CupertinoIcons.star_fill,
+          const [Color(0xFFDDD6FE), Color(0xFFA78BFA), Color(0xFF7C3AED)]),
+     'verified' => ('Verified', CupertinoIcons.checkmark_seal_fill,
+          const [Color(0xFFBAE6FD), Color(0xFF38BDF8), Color(0xFF0369A1)]),
+      _ => ('', CupertinoIcons.circle, const [Colors.transparent]),
     };
     if (label.isEmpty) return const SizedBox.shrink();
-    final dark = badge == 'developer' || badge == 'vip';
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(colors: [color, color.withValues(alpha: 0.75)]),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: dark ? Colors.black87 : Colors.white),
-          const SizedBox(width: 4),
-          Text(label,
-              style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: dark ? Colors.black87 : Colors.white)),
-        ],
+    // Icon-only by default; Developer always keeps its name. Admin may
+    // grant any badge "with name" (users.showBadgeName).
+    final withName = badge == 'developer' || showName;
+    final fg = badge == 'developer' ? const Color(0xFF3A2A00) : Colors.white;
+    return Tooltip(
+      message: label,
+      child: Container(
+        padding: withName
+            ? const EdgeInsets.symmetric(horizontal: 8, vertical: 3)
+            : const EdgeInsets.all(3.5),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+              colors: colors,
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+          boxShadow: [
+            BoxShadow(
+                color: colors[1].withValues(alpha: 0.45),
+                blurRadius: 8,
+                offset: const Offset(0, 2)),
+          ],
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: withName ? 12 : 13, color: fg),
+          if (withName)...[
+            const SizedBox(width: 4),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 11, fontWeight: FontWeight.w800, color: fg)),
+          ],
+        ]),
       ),
     );
   }
@@ -663,7 +706,7 @@ class Avatar extends StatelessWidget {
                       color: Colors.white))
               : null,
         ),
-        if (user.online)
+        if (user.online && prefBool('showOnlineDot'))
           Positioned(
             right: 1,
             bottom: 1,
@@ -701,9 +744,9 @@ class NameWithBadge extends StatelessWidget {
                   fontWeight: FontWeight.w700,
                   color: textMain)),
         ),
-        if (user.badge != 'none') ...[
+        if (user.badge != 'none')...[
           const SizedBox(width: 7),
-          BadgePill(badge: user.badge),
+          BadgePill(badge: user.badge, showName: user.showBadgeName),
         ],
       ],
     );
@@ -789,11 +832,12 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     // Login activity (once per app session).
     try {
       await db.collection('loginActivity').add({
-        'uid': me.uid,
-        'device': 'Android device',
-        'at': FieldValue.serverTimestamp(),
+       'uid': me.uid,
+       'device': 'Android device',
+       'at': FieldValue.serverTimestamp(),
       });
     } catch (_) {}
+    backfillProfile(me);
     sendDueScheduledMessages(me);
     // Welcome message from admin config, shown once per message text.
     final welcome = (cfg['welcomeMessage'] ?? '').toString();
@@ -803,7 +847,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
       await setPref('welcomeSeen', welcome);
       if (mounted) {
         await lumiDialog<void>(context,
-            title: 'Welcome to Lumi Chat 💜',
+            title: 'Welcome to Lumi Chat',
             subtitle: welcome,
             child: const SizedBox.shrink(),
             actions: [
@@ -829,9 +873,9 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     if (u == null) return;
     try {
       await db.collection('users').doc(u.uid).update({
-        'online': online && prefBool('activityStatus'),
+       'online': online && prefBool('activityStatus'),
         if (prefBool('lastSeenPrivacy'))
-          'lastSeen': FieldValue.serverTimestamp(),
+         'lastSeen': FieldValue.serverTimestamp(),
       });
     } catch (_) {}
   }
@@ -856,6 +900,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
           _presenceUid = user.uid;
           _presence(true);
           saveFcmToken(user.uid);
+          watchBlockedMe(user.uid);
         }
         return StreamBuilder<AppUser?>(
           stream: userStream(user.uid),
@@ -888,8 +933,8 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
                 if (maintenance && !me.isAdmin) {
                   return MaintenancePage(
                       message: (cfg['maintenanceMessage'] ??
-                              'The app is under maintenance. Please check back soon.')
-                          .toString());
+                             'The app is under maintenance. Please check back soon.')
+                         .toString());
                 }
                 final latest =
                     (cfg['latestVersionCode'] as num?)?.toInt() ?? 0;
@@ -900,8 +945,8 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
                   return UpdatePage(
                     forced: forced,
                     message: (cfg['updateMessage'] ??
-                            'A new version is available. Please update.')
-                        .toString(),
+                           'A new version is available. Please update.')
+                       .toString(),
                     url: (cfg['updateUrl'] ?? '').toString(),
                     onLater: forced
                         ? null
@@ -942,35 +987,35 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
     }
     if (!RegExp(r'^[a-z0-9_.]+$').hasMatch(username)) {
       showToast(context,
-          'Username can only contain lowercase letters, numbers, _ and .',
+         'Username can only contain lowercase letters, numbers, _ and.',
           error: true);
       return;
     }
     setState(() => busy = true);
     try {
       final taken = await db
-          .collection('users')
-          .where('username', isEqualTo: username)
-          .limit(1)
-          .get();
+         .collection('users')
+         .where('username', isEqualTo: username)
+         .limit(1)
+         .get();
       if (taken.docs.isNotEmpty) {
         throw 'This username is already taken';
       }
       final email = widget.user.email ?? '';
       await db.collection('users').doc(widget.user.uid).set({
-        'name': name,
-        'username': username,
-        'email': email,
-        'bio': '',
-        'photoUrl': '',
-        'songTitle': '',
-        'songUrl': '',
-        'badge': 'none',
-        'role': 'user',
-        'banned': false,
-        'online': true,
-        'lastSeen': FieldValue.serverTimestamp(),
-        'createdAt': FieldValue.serverTimestamp(),
+       'name': name,
+       'username': username,
+       'email': email,
+       'bio': '',
+       'photoUrl': '',
+       'songTitle': '',
+       'songUrl': '',
+       'badge': 'none',
+       'role': 'user',
+       'banned': false,
+       'online': true,
+       'lastSeen': FieldValue.serverTimestamp(),
+       'createdAt': FieldValue.serverTimestamp(),
       });
     } catch (e) {
       if (mounted) showToast(context, e.toString(), error: true);
@@ -1111,7 +1156,7 @@ class _UpdatePageState extends State<UpdatePage> {
           setState(() {
             progress = received / total;
             status =
-                'Downloading... ${fmtBytes(received)} / ${fmtBytes(total)}';
+               'Downloading... ${fmtBytes(received)} / ${fmtBytes(total)}';
           });
         }
       }
@@ -1128,7 +1173,7 @@ class _UpdatePageState extends State<UpdatePage> {
         await launchUrl(Uri.parse(url),
             mode: LaunchMode.externalApplication);
         showToast(context,
-            'Installer could not open here — opened download in browser. Allow "install unknown apps" for Lumi Chat if asked.');
+           'Installer could not open here — opened download in browser. Allow "install unknown apps" for Lumi Chat if asked.');
       }
     } catch (e) {
       if (mounted) {
@@ -1177,7 +1222,7 @@ class _UpdatePageState extends State<UpdatePage> {
             Text(widget.message,
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: textDim, height: 1.5)),
-            if (p != null) ...[
+            if (p != null)...[
               const SizedBox(height: 26),
               Row(children: [
                 Expanded(
@@ -1212,7 +1257,7 @@ class _UpdatePageState extends State<UpdatePage> {
                       : 'Downloading... ${(p * 100).round()}%',
               onTap: p == null ? _downloadAndInstall : () {},
             ),
-            if (!widget.forced && p == null) ...[
+            if (!widget.forced && p == null)...[
               const SizedBox(height: 12),
               TextButton(
                   onPressed: widget.onLater,
@@ -1245,13 +1290,16 @@ class _BannedPageState extends State<BannedPage> {
     setState(() => busy = true);
     try {
       await db.collection('appeals').doc(widget.me.uid).set({
-        'uid': widget.me.uid,
-        'name': widget.me.name,
-        'username': widget.me.username,
-        'text': appealC.text.trim(),
-        'status': 'pending',
-        'createdAt': FieldValue.serverTimestamp(),
+       'uid': widget.me.uid,
+       'name': widget.me.name,
+       'username': widget.me.username,
+       'text': appealC.text.trim(),
+       'status': 'pending',
+       'createdAt': FieldValue.serverTimestamp(),
       });
+      await notifyAdmins(widget.me, 'appeal',
+         'Ban appeal from ${widget.me.name} (@${widget.me.username}): ${appealC.text.trim()}',
+          targetId: widget.me.uid);
       if (mounted) showToast(context, 'Appeal submitted');
     } catch (e) {
       if (mounted) {
@@ -1288,7 +1336,7 @@ class _BannedPageState extends State<BannedPage> {
             const Text('Your account has been banned by an admin.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: textDim, height: 1.5)),
-            if (me.banReason.isNotEmpty) ...[
+            if (me.banReason.isNotEmpty)...[
               const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(16),
@@ -1324,7 +1372,7 @@ class _BannedPageState extends State<BannedPage> {
                       SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                            'Your appeal is pending review by an admin.',
+                           'Your appeal is pending review by an admin.',
                             style: TextStyle(color: textMain, height: 1.45)),
                       ),
                     ]),
@@ -1340,7 +1388,7 @@ class _BannedPageState extends State<BannedPage> {
                               fontWeight: FontWeight.w800)),
                       const SizedBox(height: 6),
                       const Text(
-                          'Explain why you believe this ban should be lifted.',
+                         'Explain why you believe this ban should be lifted.',
                           style: TextStyle(color: textDim, height: 1.45)),
                       const SizedBox(height: 14),
                       TextField(
@@ -1447,7 +1495,7 @@ class _LoginPageState extends State<LoginPage> {
           throw 'Enter your name and a username of at least 3 characters';
         }
         if (!RegExp(r'^[a-z0-9_.]+$').hasMatch(username)) {
-          throw 'Username can only contain lowercase letters, numbers, _ and .';
+          throw 'Username can only contain lowercase letters, numbers, _ and.';
         }
         UserCredential cred;
         try {
@@ -1464,10 +1512,10 @@ class _LoginPageState extends State<LoginPage> {
             await db.collection('users').doc(cred.user!.uid).get();
         if (!existing.exists) {
           final taken = await db
-              .collection('users')
-              .where('username', isEqualTo: username)
-              .limit(1)
-              .get();
+             .collection('users')
+             .where('username', isEqualTo: username)
+             .limit(1)
+             .get();
           if (taken.docs.isNotEmpty) {
             throw 'This username is already taken';
           }
@@ -1475,19 +1523,19 @@ class _LoginPageState extends State<LoginPage> {
         rememberAccountEmail(email);
         if (!existing.exists) {
           await db.collection('users').doc(cred.user!.uid).set({
-          'name': name,
-          'username': username,
-          'email': email,
-          'bio': '',
-          'photoUrl': '',
-          'songTitle': '',
-          'songUrl': '',
-          'badge': 'none',
-          'role': 'user',
-          'banned': false,
-          'online': true,
-          'lastSeen': FieldValue.serverTimestamp(),
-            'createdAt': FieldValue.serverTimestamp(),
+         'name': name,
+         'username': username,
+         'email': email,
+         'bio': '',
+         'photoUrl': '',
+         'songTitle': '',
+         'songUrl': '',
+         'badge': 'none',
+         'role': 'user',
+         'banned': false,
+         'online': true,
+         'lastSeen': FieldValue.serverTimestamp(),
+           'createdAt': FieldValue.serverTimestamp(),
           });
         }
       } else {
@@ -1597,7 +1645,7 @@ class _LoginPageState extends State<LoginPage> {
               Center(
                 child: Text(
                     signup
-                        ? 'Create your account and start glowing ✨'
+                        ? 'Create your account and start glowing'
                         : 'Welcome back — your people missed you',
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: textDim, fontSize: 14.5)),
@@ -1654,8 +1702,8 @@ class _LoginPageState extends State<LoginPage> {
                         obscureText: !_showPass,
                         style: const TextStyle(color: textMain),
                         decoration: inputDeco(
-                                'Password', CupertinoIcons.lock)
-                            .copyWith(
+                               'Password', CupertinoIcons.lock)
+                           .copyWith(
                           suffixIcon: IconButton(
                             icon: Icon(
                                 _showPass
@@ -1773,16 +1821,16 @@ class _HomePageState extends State<HomePage> {
                                 top: -7,
                                 child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                                   stream: db
-                                      .collection('conversations')
-                                      .where('participants',
+                                     .collection('conversations')
+                                     .where('participants',
                                           arrayContains: me.uid)
-                                      .snapshots(),
+                                     .snapshots(),
                                   builder: (context, cs) {
                                     var total = 0;
                                     for (final d in cs.data?.docs ?? []) {
                                       final st = (d.data()['requestStatus'] ??
-                                              'accepted')
-                                          .toString();
+                                             'accepted')
+                                         .toString();
                                       if (st == 'declined' ||
                                           (st == 'pending' &&
                                               d.data()['requestedBy'] !=
@@ -1792,21 +1840,21 @@ class _HomePageState extends State<HomePage> {
                                       total += (((d.data()['unread']
                                                   as Map?)?[me.uid] ??
                                               0) as num)
-                                          .toInt();
+                                         .toInt();
                                     }
                                     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                                       stream: db
-                                          .collection('groups')
-                                          .where('members',
+                                         .collection('groups')
+                                         .where('members',
                                               arrayContains: me.uid)
-                                          .snapshots(),
+                                         .snapshots(),
                                       builder: (context, gs) {
                                         var gt = total;
                                         for (final d in gs.data?.docs ?? []) {
                                           gt += (((d.data()['unread']
                                                       as Map?)?[me.uid] ??
                                                   0) as num)
-                                              .toInt();
+                                             .toInt();
                                         }
                                         if (gt <= 0) {
                                           return const SizedBox.shrink();
@@ -1835,9 +1883,9 @@ class _HomePageState extends State<HomePage> {
                                 top: -7,
                                 child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                                   stream: db
-                                      .collection('friendRequests')
-                                      .where('toUid', isEqualTo: me.uid)
-                                      .snapshots(),
+                                     .collection('friendRequests')
+                                     .where('toUid', isEqualTo: me.uid)
+                                     .snapshots(),
                                   builder: (context, rs) {
                                     final count = rs.data?.docs.length ?? 0;
                                     if (count <= 0) {
@@ -1894,7 +1942,7 @@ class PageHeader extends StatelessWidget {
             child: ShaderMask(
               shaderCallback: (r) => const LinearGradient(
                       colors: [textMain, Color(0xFFC4B5FD)])
-                  .createShader(r),
+                 .createShader(r),
               child: Text(title,
                   style: const TextStyle(
                       fontSize: 34,
@@ -1974,7 +2022,7 @@ class _ChatListPageState extends State<ChatListPage> {
               final text = (d?['text'] ?? '').toString();
               final stamp = (d?['createdAt'] as Timestamp?)
                   ?.millisecondsSinceEpoch
-                  .toString();
+                 .toString();
               if (text.isEmpty || stamp == dismissedAnnouncement || stamp == prefString('dismissedNotice')) {
                 return const SizedBox.shrink();
               }
@@ -2005,14 +2053,14 @@ class _ChatListPageState extends State<ChatListPage> {
                       onLongPress: me.isAdmin
                           ? () async {
                               final ok = await lumiConfirm(context,
-                                  'Remove notice for everyone?',
-                                  'Admin: delete this announcement.',
+                                 'Remove notice for everyone?',
+                                 'Admin: delete this announcement.',
                                   action: 'Remove', destructive: true);
                               if (ok) {
                                 await db
-                                    .collection('announcements')
-                                    .doc('latest')
-                                    .delete();
+                                   .collection('announcements')
+                                   .doc('latest')
+                                   .delete();
                                 await adminLog(me, 'remove_notice', text);
                               }
                             }
@@ -2027,15 +2075,15 @@ class _ChatListPageState extends State<ChatListPage> {
           ),
           StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
             stream: db
-                .collection('groups')
-                .where('members', arrayContains: me.uid)
-                .snapshots(),
+               .collection('groups')
+               .where('members', arrayContains: me.uid)
+               .snapshots(),
             builder: (context, gsnap) {
               final gdocs = [...(gsnap.data?.docs ?? [])]..sort((a, b) {
                   final ta = a.data()['lastTime'] as Timestamp?;
                   final tb = b.data()['lastTime'] as Timestamp?;
                   return (tb?.millisecondsSinceEpoch ?? 0)
-                      .compareTo(ta?.millisecondsSinceEpoch ?? 0);
+                     .compareTo(ta?.millisecondsSinceEpoch ?? 0);
                 });
               if (gdocs.isEmpty) return const SizedBox.shrink();
               return ConstrainedBox(
@@ -2097,8 +2145,8 @@ class _ChatListPageState extends State<ChatListPage> {
                       onTap: () async {
                         try {
                           await gdocs[i]
-                              .reference
-                              .update({'unread.${me.uid}': 0});
+                             .reference
+                             .update({'unread.${me.uid}': 0});
                         } catch (_) {}
                         if (context.mounted) {
                           Navigator.push(
@@ -2118,9 +2166,9 @@ class _ChatListPageState extends State<ChatListPage> {
           Expanded(
             child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
               stream: db
-                  .collection('conversations')
-                  .where('participants', arrayContains: me.uid)
-                  .snapshots(),
+                 .collection('conversations')
+                 .where('participants', arrayContains: me.uid)
+                 .snapshots(),
               builder: (context, snap) {
                 if (!snap.hasData) {
                   return const Center(
@@ -2137,25 +2185,25 @@ class _ChatListPageState extends State<ChatListPage> {
                     }
                     return true;
                   }).toList()
-                  ..sort((a, b) {
+                 ..sort((a, b) {
                     final pa = List<String>.from(
                             a.data()['pinnedBy'] ?? const [])
-                        .contains(me.uid);
+                       .contains(me.uid);
                     final pb = List<String>.from(
                             b.data()['pinnedBy'] ?? const [])
-                        .contains(me.uid);
+                       .contains(me.uid);
                     if (pa != pb) return pa ? -1 : 1;
                     final ta = a.data()['lastTime'] as Timestamp?;
                     final tb = b.data()['lastTime'] as Timestamp?;
                     return (tb?.millisecondsSinceEpoch ?? 0)
-                        .compareTo(ta?.millisecondsSinceEpoch ?? 0);
+                       .compareTo(ta?.millisecondsSinceEpoch ?? 0);
                   });
                 if (docs.isEmpty) {
                   return const EmptyState(
                     icon: CupertinoIcons.chat_bubble_2,
                     title: 'No conversations yet',
                     subtitle:
-                        'Find a friend in Search and say hello, or create a group.',
+                       'Find a friend in Search and say hello, or create a group.',
                   );
                 }
                 return ListView.builder(
@@ -2178,13 +2226,13 @@ class _ChatListPageState extends State<ChatListPage> {
                     final streak = effectiveStreak(d);
                     final isPinned =
                         List<String>.from(d['pinnedBy'] ?? const [])
-                            .contains(me.uid);
+                           .contains(me.uid);
                     final isMuted =
                         List<String>.from(d['mutedBy'] ?? const [])
-                            .contains(me.uid);
+                           .contains(me.uid);
                     final isLocked =
                         List<String>.from(d['lockedBy'] ?? const [])
-                            .contains(me.uid);
+                           .contains(me.uid);
                     return StreamBuilder<AppUser?>(
                       stream: userStream(otherUid),
                       builder: (context, usnap) {
@@ -2209,22 +2257,27 @@ class _ChatListPageState extends State<ChatListPage> {
                                   : NameWithBadge(
                                       user: other, fontSize: 16.5),
                             ),
-                            if (streak > 0) ...[
+                            if (streak > 0 && prefBool('showStreak'))...[
                               const SizedBox(width: 6),
-                              Text('🔥 $streak',
-                                  style: const TextStyle(fontSize: 13)),
+                              const Icon(Icons.local_fire_department,
+                                  color: Color(0xFFF97316), size: 14),
+                              Text('$streak',
+                                  style: const TextStyle(
+                                      color: Color(0xFFF97316),
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800)),
                             ],
-                            if (isPinned) ...[
+                            if (isPinned)...[
                               const SizedBox(width: 6),
                               const Icon(CupertinoIcons.pin_fill,
                                   color: purple, size: 14),
                             ],
-                            if (isMuted) ...[
+                            if (isMuted)...[
                               const SizedBox(width: 5),
                               const Icon(CupertinoIcons.bell_slash_fill,
                                   color: textDim, size: 14),
                             ],
-                            if (isLocked) ...[
+                            if (isLocked)...[
                               const SizedBox(width: 5),
                               const Icon(CupertinoIcons.lock_fill,
                                   color: Color(0xFFF5C542), size: 14),
@@ -2233,7 +2286,9 @@ class _ChatListPageState extends State<ChatListPage> {
                           subtitle: Text(
                               isLocked &&
                                       !unlockedChats.contains(docs[i].id)
-                                  ? '🔒 Locked chat'
+                                  ? 'Locked chat'
+                                  : !prefBool('messagePreview')
+                                      ? 'Tap to open chat'
                                   : theyTyping
                                       ? 'Typing...'
                                       : (d['lastMessage'] ?? '').toString(),
@@ -2312,7 +2367,7 @@ class _ChatListPageState extends State<ChatListPage> {
                                             isMuted
                                                 ? CupertinoIcons.bell_fill
                                                 : CupertinoIcons
-                                                    .bell_slash_fill,
+                                                   .bell_slash_fill,
                                             color: purple),
                                         title: Text(
                                             isMuted
@@ -2332,7 +2387,7 @@ class _ChatListPageState extends State<ChatListPage> {
                                         title: Text(
                                             isLocked
                                                 ? 'Unlock chat (remove lock)'
-                                                : 'Lock chat 🔒',
+                                                : 'Lock chat',
                                             style: const TextStyle(
                                                 color: textMain)),
                                         onTap: () =>
@@ -2440,7 +2495,7 @@ class ProfilePage extends StatelessWidget {
             const SizedBox(height: 10),
             Row(
               children: [
-                if (photoC.text.trim().isNotEmpty) ...[
+                if (photoC.text.trim().isNotEmpty)...[
                   ClipRRect(
                     borderRadius: BorderRadius.circular(14),
                     child: Image.network(photoC.text.trim(),
@@ -2468,8 +2523,8 @@ class ProfilePage extends StatelessWidget {
                           showToast(
                               ctx,
                               e
-                                  .toString()
-                                  .replaceFirst('Exception: ', ''),
+                                 .toString()
+                                 .replaceFirst('Exception: ', ''),
                               error: true);
                         }
                       }
@@ -2493,13 +2548,13 @@ class ProfilePage extends StatelessWidget {
                 controller: songTitleC,
                 style: const TextStyle(color: textMain),
                 decoration: inputDeco(
-                    'Profile song (title)', CupertinoIcons.music_note_2)),
+                   'Profile song (title)', CupertinoIcons.music_note_2)),
             const SizedBox(height: 12),
             TextField(
                 controller: songUrlC,
                 style: const TextStyle(color: textMain),
                 decoration: inputDeco(
-                    'Song link (YouTube/Spotify)', CupertinoIcons.link)),
+                   'Song link (YouTube/Spotify)', CupertinoIcons.link)),
             const SizedBox(height: 14),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2508,12 +2563,12 @@ class ProfilePage extends StatelessWidget {
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Private account 🔒',
+                        Text('Private account',
                             style: TextStyle(
                                 color: textMain,
                                 fontWeight: FontWeight.w700)),
                         Text(
-                            'Only approved followers can see your posts and stories',
+                           'Only approved followers can see your posts and stories',
                             style: TextStyle(color: textDim, fontSize: 12)),
                       ]),
                 ),
@@ -2533,12 +2588,12 @@ class ProfilePage extends StatelessWidget {
     );
     if (ok == true && nameC.text.trim().isNotEmpty) {
       await db.collection('users').doc(me.uid).update({
-        'name': nameC.text.trim(),
-        'bio': bioC.text.trim(),
-        'photoUrl': photoC.text.trim(),
-        'songTitle': songTitleC.text.trim(),
-        'songUrl': songUrlC.text.trim(),
-        'isPrivate': isPrivate,
+       'name': nameC.text.trim(),
+       'bio': bioC.text.trim(),
+       'photoUrl': photoC.text.trim(),
+       'songTitle': songTitleC.text.trim(),
+       'songUrl': songUrlC.text.trim(),
+       'isPrivate': isPrivate,
       });
       if (context.mounted) showToast(context, 'Profile updated');
     }
@@ -2556,14 +2611,14 @@ class ProfilePage extends StatelessWidget {
                   fontWeight: FontWeight.w800,
                   color: textMain)),
           const SizedBox(height: 26),
-          Center(child: Avatar(user: me, size: 104)),
+          Center(child: GestureDetector(onTap: me.photoUrl.isEmpty ? null : () => Navigator.push(context, MaterialPageRoute(builder: (_) => ImageViewerPage(url: me.photoUrl))), child: Avatar(user: me, size: 104))),
           const SizedBox(height: 16),
           Center(child: NameWithBadge(user: me, fontSize: 23)),
           const SizedBox(height: 5),
           Center(
               child: Text('@${me.username}',
                   style: const TextStyle(color: textDim, fontSize: 15))),
-          if (me.bio.isNotEmpty) ...[
+          if (me.bio.isNotEmpty)...[
             const SizedBox(height: 10),
             Center(
                 child: Text(me.bio,
@@ -2572,7 +2627,7 @@ class ProfilePage extends StatelessWidget {
           ],
           const SizedBox(height: 24),
           CountsRow(uid: me.uid, me: me),
-          if (me.songTitle.isNotEmpty || me.songUrl.isNotEmpty) ...[
+          if ((me.songTitle.isNotEmpty || me.songUrl.isNotEmpty) && prefBool('autoPlaySong'))...[
             const SizedBox(height: 16),
             SongCard(user: me),
           ],
@@ -2685,161 +2740,8 @@ class ProfilePage extends StatelessWidget {
                   ]),
             ),
           ),
-          const SizedBox(height: 12),
-          GestureDetector(
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                  builder: (_) => BlockedUsersPage(me: me)),
-            ),
-            child: Container(
-              height: 54,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                  color: card,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFF232B4D))),
-              child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(CupertinoIcons.nosign, color: textMain, size: 19),
-                    SizedBox(width: 9),
-                    Text('Blocked users',
-                        style: TextStyle(
-                            color: textMain,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16)),
-                  ]),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(children: [
-            Expanded(
-              child: GestureDetector(
-                onTap: () => showQrProfile(context, me),
-                child: Container(
-                  height: 54,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                      color: card,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xFF232B4D))),
-                  child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(CupertinoIcons.qrcode,
-                            color: textMain, size: 19),
-                        SizedBox(width: 8),
-                        Text('QR code',
-                            style: TextStyle(
-                                color: textMain,
-                                fontWeight: FontWeight.w700)),
-                      ]),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: GestureDetector(
-                onTap: () => requestVerified(context, me),
-                child: Container(
-                  height: 54,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                      color: card,
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xFF232B4D))),
-                  child: const Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(CupertinoIcons.checkmark_seal_fill,
-                            color: Color(0xFF38BDF8), size: 19),
-                        SizedBox(width: 8),
-                        Text('Get verified',
-                            style: TextStyle(
-                                color: textMain,
-                                fontWeight: FontWeight.w700)),
-                      ]),
-                ),
-              ),
-            ),
-          ]),
-          const SizedBox(height: 12),
-          GestureDetector(
-            onTap: () => promptSetPin(context, me),
-            child: Container(
-              height: 54,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                  color: card,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFF232B4D))),
-              child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(CupertinoIcons.lock_fill,
-                        color: Color(0xFFF5C542), size: 19),
-                    SizedBox(width: 9),
-                    Text('Chat lock PIN',
-                        style: TextStyle(
-                            color: textMain,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16)),
-                  ]),
-            ),
-          ),
-          const SizedBox(height: 12),
-          GestureDetector(
-            onTap: () => Navigator.push(context,
-                MaterialPageRoute(builder: (_) => SwitchAccountPage(me: me))),
-            child: Container(
-              height: 54,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                  color: card,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: const Color(0xFF232B4D))),
-              child: const Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(CupertinoIcons.arrow_2_circlepath,
-                        color: textMain, size: 19),
-                    SizedBox(width: 9),
-                    Text('Switch account',
-                        style: TextStyle(
-                            color: textMain,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 16)),
-                  ]),
-            ),
-          ),
+          const SizedBox(height: 4),
           ScheduledPostsSection(me: me),
-          const SizedBox(height: 12),
-          GestureDetector(
-            onTap: () async {
-              final ok = await confirmDialog(
-                  context, 'Log out?', 'Are you sure you want to log out?',
-                  action: 'Log out', destructive: true);
-              if (ok) {
-                await db.collection('users').doc(me.uid).update({
-                  'online': false,
-                  'lastSeen': FieldValue.serverTimestamp(),
-                });
-                await auth.signOut();
-              }
-            },
-            child: Container(
-              height: 54,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                  color: card, borderRadius: BorderRadius.circular(18)),
-              child: const Text('Log out',
-                  style: TextStyle(
-                      color: Color(0xFFFF6B6B),
-                      fontWeight: FontWeight.w700,
-                      fontSize: 16)),
-            ),
-          ),
           const SizedBox(height: 22),
           const Text('Posts',
               style: TextStyle(
