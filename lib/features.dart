@@ -1613,8 +1613,14 @@ class UserListPage extends StatelessWidget {
                   return ListTile(
                     leading: Avatar(user: u, size: 50),
                     title: NameWithBadge(user: u, fontSize: 16),
-                    subtitle: Text('@${u.username} • ${lastSeenLabel(u)}',
-                        style: const TextStyle(color: textDim)),
+                    subtitle: ValueListenableBuilder<Set<String>>(
+                      valueListenable: blockedEitherUids,
+                      builder: (context, blocked, _) => Text(
+                          blocked.contains(u.uid)
+                              ? '@${u.username}'
+                              : '@${u.username} • ${lastSeenLabel(u)}',
+                          style: const TextStyle(color: textDim)),
+                    ),
                     onTap: u.uid == me.uid
                         ? null
                         : () => Navigator.push(
@@ -1978,7 +1984,12 @@ class StoryRow extends StatelessWidget {
                   if (blocked.contains(uid)) return false;
                   if (hiddenFromMe(uid)) return false;
                   // Friend-only stories: own + friends (+ admin sees all).
-                  if (uid != me.uid && !me.isAdmin && !friendIds.contains(uid)) {
+                  // Approved followers of a private account can also see.
+                  if (uid != me.uid &&
+                      !me.isAdmin &&
+                      !friendIds.contains(uid) &&
+                      !(data['isPrivateOwner'] == true &&
+                          followingIds.contains(uid))) {
                     return false;
                   }
                   // Owner hid their story from me (their settings list).
