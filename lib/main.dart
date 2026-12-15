@@ -28,6 +28,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:gal/gal.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:device_info_plus/device_info_plus.dart';
+import 'package:file_picker/file_picker.dart';
 
 part 'features.dart';
 part 'chat.dart';
@@ -45,6 +46,7 @@ part 'settings.dart';
 part 'plus.dart';
 part 'devices.dart';
 part 'home.dart';
+part 'update_admin.dart';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -52,8 +54,8 @@ part 'home.dart';
 
 // Final rules: no admin bootstrap. New accounts are plain users;
 // only an existing admin can grant badges/roles from the Admin tab.
-const int appVersionCode = 13;
-const String appVersionName = '1.12.0';
+const int appVersionCode = 14;
+const String appVersionName = '1.13.0';
 
 /// Cloudflare Worker that receives raw image bytes and stores them in the
 /// R2 bucket `lumi-chat-media` (secret key stays server-side, never in app).
@@ -997,7 +999,8 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
                 final latest =
                     (cfg['latestVersionCode'] as num?)?.toInt() ?? 0;
                 final minV = (cfg['minVersionCode'] as num?)?.toInt() ?? 0;
-                if (latest > appVersionCode) {
+                if (latest > appVersionCode &&
+                    cfg['updatePublished'] != false) {
                   final forced =
                       cfg['forceUpdate'] == true || minV > appVersionCode;
                   return UpdatePage(
