@@ -1,0 +1,833 @@
+part of 'main.dart';
+
+// ---------------------------------------------------------------------------
+// Audio calls (1-1, WebRTC + Firestore signaling)
+// calls/{callId}: callerId, callerName, callerPhoto, calleeId,
+//   status ringing/accepted/rejected/ended/missed, offer/answer SDP,
+//   createdAt, endedAt. ICE candidates in callerCandidates /
+//   calleeCandidates subcollections. Rules: caller/callee only.
+// ICE: Google STUN + free OpenRelay TURN fallback. Replace the TURN
+// entries with your own Metered/Twilio TURN for production quality.
+// ---------------------------------------------------------------------------
+
+const List<Map<String, dynamic>> _iceServers = [
+  {'urls': 'stun:stun.l.google.com:19302'},
+  {'urls': 'stun:stun1.l.google.com:19302'},
+  {
+    'urls': 'turn:openrelay.metered.ca:80',
+    'username': 'openrelayproject',
+    'credential': 'openrelayproject',
+  },
+  {
+    'urls': 'turn:openrelay.metered.ca:443',
+    'username': 'openrelayproject',
+    'credential': 'openrelayproject',
+  },
+  {
+    'urls': 'turns:openrelay.metered.ca:443?transport=tcp',
+    'username': 'openrelayproject',
+    'credential': 'openrelayproject',
+  },
+];
+
+String callDurationLabel(int seconds) {
+  final m = (seconds ~/ 60).toString().padLeft(2, '0');
+  final s = (seconds % 60).toString().padLeft(2, '0');
+  return '$m:$s';
+}
+
+/// Start an audio call. Blocked users and message-request-pending
+/// users cannot call until the request is accepted / they are friends.
+Future<void> startAudioCall(
+    BuildContext context, AppUser me, AppUser other) async {
+  if (other.uid == me.uid) return;
+  try {
+    final iBlocked = await db
+        .collection('blockedUsers')
+        .doc('${me.uid}_${other.uid}')
+        .get();
+    final theyBlocked = await db
+        .collection('blockedUsers')
+        .doc('${other.uid}_${me.uid}')
+        .get();
+    if (iBlocked.exists || theyBlocked.exists) {
+      if (context.mounted) {
+        showToast(context, 'You cannot call this user', error: true);
+      }
+      return;
+    }
+    final conv = await db
+        .collection('conversations')
+        .doc(convIdFor(me.uid, other.uid))
+        .get();
+    if (conv.exists) {
+      final status =
+          (conv.data()?['requestStatus'] ?? 'accepted').toString();
+      if (status == 'pending' || status == 'declined') {
+        if (context.mounted) {
+          showToast(
+              context,
+              'You can call after they accept your message request',
+              error: true);
+        }
+        return;
+      }
+    } else {
+      final friendship = await db
+          .collection('friendships')
+          .doc(convIdFor(me.uid, other.uid))
+          .get();
+      if (!friendship.exists) {
+        if (context.mounted) {
+          showToast(context,
+              'Only friends can call. Send a friend request first.',
+              error: true);
+        }
+        return;
+      }
+    }
+    final callRef = db.collection('calls').doc();
+    await callRef.set({
+      'callerId': me.uid,
+      'callerName': me.name,
+      'callerPhoto': me.photoUrl,
+      'calleeId': other.uid,
+      'status': 'ringing',
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    pushNotify(other.uid, me.name, 'Incoming audio call',
+        data: {
+          'type': 'call',
+          'callId': callRef.id,
+          'callerId': me.uid,
+          'chatUid': me.uid,
+        },
+        avatarUrl: me.photoUrl,
+        senderUid: me.uid,
+        senderName: me.name);
+    if (!context.mounted) return;
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+          builder: (_) => CallPage(
+              me: me, other: other, callId: callRef.id, isCaller: true)),
+    );
+  } catch (e) {
+    if (context.mounted) {
+      showToast(context, 'Could not start call', error: true);
+    }
+  }
+}
+
+/// Watches for incoming ringing calls while the app is open and shows
+/// the incoming call screen. Background calls arrive via push.
+class IncomingCallWatcher extends StatefulWidget {
+  final AppUser me;
+  final Widget child;
+  const IncomingCallWatcher(
+      {super.key, required this.me, required this.child});
+  @override
+  State<IncomingCallWatcher> createState() => _IncomingCallWatcherState();
+}
+
+class _IncomingCallWatcherState extends State<IncomingCallWatcher> {
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _sub;
+  final Set<String> _shown = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = db
+        .collection('calls')
+        .where('calleeId', isEqualTo: widget.me.uid)
+        .snapshots()
+        .listen((snap) {
+      for (final d in snap.docs) {
+        final data = d.data();
+        if (data['status'] != 'ringing') continue;
+        if (_shown.contains(d.id)) continue;
+        final created = data['createdAt'] as Timestamp?;
+        if (created != null &&
+            DateTime.now().difference(created.toDate()).inSeconds > 60) {
+          continue; // stale ring, ignore
+        }
+        _shown.add(d.id);
+        _openIncoming(d.id, data);
+      }
+    }, onError: (_) {});
+  }
+
+  Future<void> _openIncoming(
+      String callId, Map<String, dynamic> data) async {
+    final callerId = (data['callerId'] ?? '').toString();
+    if (callerId.isEmpty) return;
+    // Blocked callers never ring.
+    try {
+      final blocked = await db
+          .collection('blockedUsers')
+          .doc('${widget.me.uid}_$callerId')
+          .get();
+      if (blocked.exists) {
+        await db
+            .collection('calls')
+            .doc(callId)
+            .update({'status': 'rejected'});
+        return;
+      }
+      final callerDoc = await db.collection('users').doc(callerId).get();
+      if (!callerDoc.exists) return;
+      final caller = AppUser.fromDoc(callerDoc);
+      final nav = navigatorKey.currentState;
+      if (nav == null) return;
+      nav.push(MaterialPageRoute(
+          builder: (_) => IncomingCallPage(
+              me: widget.me, caller: caller, callId: callId)));
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+class IncomingCallPage extends StatefulWidget {
+  final AppUser me;
+  final AppUser caller;
+  final String callId;
+  const IncomingCallPage(
+      {super.key,
+      required this.me,
+      required this.caller,
+      required this.callId});
+  @override
+  State<IncomingCallPage> createState() => _IncomingCallPageState();
+}
+
+class _IncomingCallPageState extends State<IncomingCallPage> {
+  Timer? _buzz;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _sub;
+  bool _done = false;
+
+  @override
+  void initState() {
+    super.initState();
+    HapticFeedback.heavyImpact();
+    _buzz = Timer.periodic(const Duration(milliseconds: 1500), (_) {
+      HapticFeedback.heavyImpact();
+    });
+    _sub = db
+        .collection('calls')
+        .doc(widget.callId)
+        .snapshots()
+        .listen((snap) {
+      final status = (snap.data()?['status'] ?? '').toString();
+      if (status != 'ringing' && !_done && mounted) {
+        _done = true;
+        Navigator.pop(context);
+      }
+    }, onError: (_) {});
+  }
+
+  @override
+  void dispose() {
+    _buzz?.cancel();
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _reject() async {
+    _done = true;
+    try {
+      await db.collection('calls').doc(widget.callId).update({
+        'status': 'rejected',
+        'endedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+    if (mounted) Navigator.pop(context);
+  }
+
+  void _accept() {
+    _done = true;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+          builder: (_) => CallPage(
+              me: widget.me,
+              other: widget.caller,
+              callId: widget.callId,
+              isCaller: false)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
+        body: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF1B1035), bg],
+            ),
+          ),
+          child: SafeArea(
+            child: Column(children: [
+              const Spacer(),
+              Avatar(user: widget.caller, size: 128),
+              const SizedBox(height: 22),
+              NameWithBadge(user: widget.caller, fontSize: 26),
+              const SizedBox(height: 8),
+              const Text('Incoming audio call...',
+                  style: TextStyle(color: textDim, fontSize: 16)),
+              const Spacer(),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _CallActionButton(
+                    icon: CupertinoIcons.phone_down_fill,
+                    label: 'Reject',
+                    color: const Color(0xFFFF3B5C),
+                    onTap: _reject,
+                  ),
+                  _CallActionButton(
+                    icon: CupertinoIcons.phone_fill,
+                    label: 'Accept',
+                    color: const Color(0xFF22C55E),
+                    onTap: _accept,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 56),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CallActionButton extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+  final bool active;
+  const _CallActionButton({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+    this.active = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          width: 68,
+          height: 68,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: active ? Colors.white : color,
+            boxShadow: [
+              BoxShadow(
+                  color: color.withValues(alpha: 0.45),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6)),
+            ],
+          ),
+          child: Icon(icon,
+              color: active ? bg : Colors.white, size: 30),
+        ),
+        const SizedBox(height: 9),
+        Text(label,
+            style: const TextStyle(
+                color: textMain,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600)),
+      ]),
+    );
+  }
+}
+
+class CallPage extends StatefulWidget {
+  final AppUser me;
+  final AppUser other;
+  final String callId;
+  final bool isCaller;
+  const CallPage({
+    super.key,
+    required this.me,
+    required this.other,
+    required this.callId,
+    required this.isCaller,
+  });
+  @override
+  State<CallPage> createState() => _CallPageState();
+}
+
+class _CallPageState extends State<CallPage> {
+  RTCPeerConnection? _pc;
+  MediaStream? _localStream;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _callSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _candSub;
+  Timer? _ticker;
+  Timer? _ringTimeout;
+  String _status = 'Connecting...';
+  bool _connected = false;
+  bool _muted = false;
+  bool _speaker = false;
+  bool _finished = false;
+  bool _logged = false;
+  bool _remoteSet = false;
+  int _seconds = 0;
+  final List<RTCIceCandidate> _pendingCandidates = [];
+
+  DocumentReference<Map<String, dynamic>> get _callRef =>
+      db.collection('calls').doc(widget.callId);
+  String get _myCandCollection =>
+      widget.isCaller ? 'callerCandidates' : 'calleeCandidates';
+  String get _theirCandCollection =>
+      widget.isCaller ? 'calleeCandidates' : 'callerCandidates';
+
+  @override
+  void initState() {
+    super.initState();
+    _status = widget.isCaller ? 'Calling...' : 'Connecting...';
+    _setup();
+  }
+
+  Future<void> _setup() async {
+    try {
+      // getUserMedia triggers the Android mic permission prompt
+      // (RECORD_AUDIO is in the manifest via the workflow patch).
+      _localStream = await navigator.mediaDevices
+          .getUserMedia({'audio': true, 'video': false});
+    } catch (_) {
+      if (mounted) {
+        showToast(context,
+            'Microphone permission is needed for calls',
+            error: true);
+      }
+      await _finish(status: 'ended', logText: null, pop: true);
+      return;
+    }
+    try {
+      _pc = await createPeerConnection({
+        'iceServers': _iceServers,
+        'sdpSemantics': 'unified-plan',
+      });
+      for (final track in _localStream!.getAudioTracks()) {
+        await _pc!.addTrack(track, _localStream!);
+      }
+      _pc!.onIceCandidate = (candidate) {
+        if (candidate.candidate == null) return;
+        _callRef.collection(_myCandCollection).add({
+          'candidate': candidate.candidate,
+          'sdpMid': candidate.sdpMid,
+          'sdpMLineIndex': candidate.sdpMLineIndex,
+        }).catchError((_) => _callRef);
+      };
+      _pc!.onConnectionState = (state) {
+        if (!mounted || _finished) return;
+        if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+          _onConnected();
+        } else if (state ==
+                RTCPeerConnectionState.RTCPeerConnectionStateFailed ||
+            state ==
+                RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
+          setState(() => _status = 'Reconnecting...');
+        }
+      };
+
+      // Remote ICE candidates.
+      _candSub = _callRef
+          .collection(_theirCandCollection)
+          .snapshots()
+          .listen((snap) async {
+        for (final change in snap.docChanges) {
+          if (change.type != DocumentChangeType.added) continue;
+          final d = change.doc.data();
+          if (d == null) continue;
+          final cand = RTCIceCandidate(
+            (d['candidate'] ?? '').toString(),
+            d['sdpMid']?.toString(),
+            (d['sdpMLineIndex'] as num?)?.toInt(),
+          );
+          if (_remoteSet) {
+            try {
+              await _pc?.addCandidate(cand);
+            } catch (_) {}
+          } else {
+            _pendingCandidates.add(cand);
+          }
+        }
+      }, onError: (_) {});
+
+      // Call document: answer (caller) / status changes.
+      _callSub = _callRef.snapshots().listen((snap) async {
+        final data = snap.data();
+        if (data == null || _finished) return;
+        final status = (data['status'] ?? '').toString();
+        if (widget.isCaller &&
+            !_remoteSet &&
+            data['answer'] is Map) {
+          final answer = Map<String, dynamic>.from(data['answer'] as Map);
+          try {
+            await _pc?.setRemoteDescription(RTCSessionDescription(
+                (answer['sdp'] ?? '').toString(),
+                (answer['type'] ?? 'answer').toString()));
+            _remoteSet = true;
+            await _flushCandidates();
+          } catch (_) {}
+        }
+        if (status == 'accepted') {
+          _onConnected();
+        } else if (status == 'rejected') {
+          await _finish(
+              status: null,
+              logText: '📞 Audio call • Declined',
+              pop: true,
+              toast: 'Call declined');
+        } else if (status == 'ended') {
+          await _finish(
+              status: null,
+              logText: _connected
+                  ? '📞 Audio call • ${callDurationLabel(_seconds)}'
+                  : '📞 Audio call • Ended',
+              pop: true);
+        } else if (status == 'missed') {
+          await _finish(
+              status: null,
+              logText: '📞 Missed audio call',
+              pop: true);
+        }
+      }, onError: (_) {});
+
+      if (widget.isCaller) {
+        final offer = await _pc!.createOffer();
+        await _pc!.setLocalDescription(offer);
+        await _callRef.update({
+          'offer': {'sdp': offer.sdp, 'type': offer.type},
+        });
+        _ringTimeout = Timer(const Duration(seconds: 45), () async {
+          if (_finished || _connected) return;
+          await _finish(
+              status: 'missed',
+              logText: '📞 Missed audio call',
+              pop: true,
+              toast: 'No answer');
+        });
+      } else {
+        // Callee: answer the offer.
+        Map<String, dynamic>? data;
+        for (var i = 0; i < 20; i++) {
+          final snap = await _callRef.get();
+          data = snap.data();
+          if (data != null && data['offer'] is Map) break;
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+        if (data == null || data['offer'] is! Map) {
+          await _finish(status: 'ended', logText: null, pop: true);
+          return;
+        }
+        final offer = Map<String, dynamic>.from(data['offer'] as Map);
+        await _pc!.setRemoteDescription(RTCSessionDescription(
+            (offer['sdp'] ?? '').toString(),
+            (offer['type'] ?? 'offer').toString()));
+        _remoteSet = true;
+        await _flushCandidates();
+        final answer = await _pc!.createAnswer();
+        await _pc!.setLocalDescription(answer);
+        await _callRef.update({
+          'answer': {'sdp': answer.sdp, 'type': answer.type},
+          'status': 'accepted',
+        });
+        _onConnected();
+      }
+    } catch (_) {
+      if (mounted) {
+        showToast(context, 'Call failed. Try again.', error: true);
+      }
+      await _finish(status: 'ended', logText: null, pop: true);
+    }
+  }
+
+  Future<void> _flushCandidates() async {
+    for (final cand in _pendingCandidates) {
+      try {
+        await _pc?.addCandidate(cand);
+      } catch (_) {}
+    }
+    _pendingCandidates.clear();
+  }
+
+  void _onConnected() {
+    if (_connected || _finished) return;
+    _ringTimeout?.cancel();
+    if (mounted) {
+      setState(() {
+        _connected = true;
+        _status = 'Connected';
+      });
+    } else {
+      _connected = true;
+    }
+    _ticker?.cancel();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _seconds++);
+    });
+  }
+
+  /// Caller writes the call-history system message in chat (once).
+  Future<void> _logCall(String text) async {
+    if (!widget.isCaller || _logged) return;
+    _logged = true;
+    try {
+      final convRef = db
+          .collection('conversations')
+          .doc(convIdFor(widget.me.uid, widget.other.uid));
+      await convRef.set({
+        'participants': [widget.me.uid, widget.other.uid],
+      }, SetOptions(merge: true));
+      await convRef.collection('messages').add({
+        'senderId': widget.me.uid,
+        'senderName': widget.me.name,
+        'text': text,
+        'type': 'call',
+        'imageUrl': '',
+        'audioUrl': '',
+        'durationSec': _seconds,
+        'seenBy': [widget.me.uid],
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      await convRef.set({
+        'participants': [widget.me.uid, widget.other.uid],
+        'lastMessage': text,
+        'lastTime': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (_) {}
+  }
+
+  Future<void> _finish({
+    required String? status,
+    required String? logText,
+    required bool pop,
+    String? toast,
+  }) async {
+    if (_finished) return;
+    _finished = true;
+    _ringTimeout?.cancel();
+    _ticker?.cancel();
+    if (status != null) {
+      try {
+        await _callRef.update({
+          'status': status,
+          'endedAt': FieldValue.serverTimestamp(),
+        });
+      } catch (_) {}
+    }
+    if (logText != null) await _logCall(logText);
+    await _cleanup();
+    if (toast != null && mounted) showToast(context, toast);
+    if (pop && mounted) Navigator.pop(context);
+  }
+
+  Future<void> _cleanup() async {
+    await _callSub?.cancel();
+    await _candSub?.cancel();
+    try {
+      for (final track in _localStream?.getTracks() ?? []) {
+        await track.stop();
+      }
+      await _localStream?.dispose();
+    } catch (_) {}
+    try {
+      await _pc?.close();
+      await _pc?.dispose();
+    } catch (_) {}
+    try {
+      await Helper.setSpeakerphoneOn(false);
+    } catch (_) {}
+  }
+
+  Future<void> _endCall() async {
+    await _finish(
+      status: 'ended',
+      logText: _connected
+          ? '📞 Audio call • ${callDurationLabel(_seconds)}'
+          : '📞 Audio call • Ended',
+      pop: true,
+    );
+  }
+
+  void _toggleMute() {
+    final tracks = _localStream?.getAudioTracks() ?? [];
+    if (tracks.isEmpty) return;
+    setState(() => _muted = !_muted);
+    for (final t in tracks) {
+      t.enabled = !_muted;
+    }
+  }
+
+  Future<void> _toggleSpeaker() async {
+    setState(() => _speaker = !_speaker);
+    try {
+      await Helper.setSpeakerphoneOn(_speaker);
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    if (!_finished) {
+      _finished = true;
+      _ringTimeout?.cancel();
+      _ticker?.cancel();
+      _cleanup();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
+        body: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF1B1035), bg],
+            ),
+          ),
+          child: SafeArea(
+            child: Column(children: [
+              const Spacer(),
+              Avatar(user: widget.other, size: 128),
+              const SizedBox(height: 22),
+              NameWithBadge(user: widget.other, fontSize: 26),
+              const SizedBox(height: 8),
+              Text(
+                _connected
+                    ? callDurationLabel(_seconds)
+                    : _status,
+                style: const TextStyle(color: textDim, fontSize: 16),
+              ),
+              if (_muted) ...[
+                const SizedBox(height: 8),
+                const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(CupertinoIcons.mic_slash_fill,
+                          color: Color(0xFFFF6B6B), size: 16),
+                      SizedBox(width: 6),
+                      Text('Muted',
+                          style: TextStyle(
+                              color: Color(0xFFFF6B6B), fontSize: 13.5)),
+                    ]),
+              ],
+              const Spacer(),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _CallActionButton(
+                    icon: _muted
+                        ? CupertinoIcons.mic_slash_fill
+                        : CupertinoIcons.mic_fill,
+                    label: _muted ? 'Unmute' : 'Mute',
+                    color: card2,
+                    active: _muted,
+                    onTap: _toggleMute,
+                  ),
+                  _CallActionButton(
+                    icon: CupertinoIcons.phone_down_fill,
+                    label: 'End',
+                    color: const Color(0xFFFF3B5C),
+                    onTap: _endCall,
+                  ),
+                  _CallActionButton(
+                    icon: CupertinoIcons.speaker_2_fill,
+                    label: 'Speaker',
+                    color: card2,
+                    active: _speaker,
+                    onTap: _toggleSpeaker,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 56),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Incoming-call push notification (background / app closed).
+/// Full-screen intent + Accept/Reject actions; tapping opens the app,
+/// which shows the incoming call screen if the call is still ringing.
+Future<void> showCallNotification(Map<String, dynamic> data) async {
+  final title =
+      (data['senderName'] ?? data['title'] ?? 'Lumi Chat').toString();
+  final avatarUrl = (data['avatarUrl'] ?? '').toString();
+  ByteArrayAndroidBitmap? largeIcon;
+  if (avatarUrl.startsWith('http')) {
+    try {
+      final r = await http
+          .get(Uri.parse(avatarUrl))
+          .timeout(const Duration(seconds: 5));
+      if (r.statusCode == 200 && r.bodyBytes.isNotEmpty) {
+        largeIcon = ByteArrayAndroidBitmap(r.bodyBytes);
+      }
+    } catch (_) {}
+  }
+  await localNotifs.show(
+    777001,
+    title,
+    'Incoming audio call',
+    NotificationDetails(
+      android: AndroidNotificationDetails(
+        'lumi_calls',
+        'Calls',
+        channelDescription: 'Incoming audio call notifications',
+        importance: Importance.max,
+        priority: Priority.max,
+        category: AndroidNotificationCategory.call,
+        fullScreenIntent: true,
+        ongoing: true,
+        autoCancel: false,
+        largeIcon: largeIcon,
+        actions: const <AndroidNotificationAction>[
+          AndroidNotificationAction('call_reject', 'Reject',
+              showsUserInterface: false, cancelNotification: true),
+          AndroidNotificationAction('call_accept', 'Accept',
+              showsUserInterface: true, cancelNotification: true),
+        ],
+      ),
+    ),
+    payload: jsonEncode(data),
+  );
+}
+
+/// Reject a ringing call from its push notification (background-safe).
+Future<void> rejectCallFromNotification(
+    Map<String, dynamic> data) async {
+  try {
+    final callId = (data['callId'] ?? '').toString();
+    if (callId.isEmpty) return;
+    await db.collection('calls').doc(callId).update({
+      'status': 'rejected',
+      'endedAt': FieldValue.serverTimestamp(),
+    });
+  } catch (_) {}
+}
