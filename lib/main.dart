@@ -417,6 +417,7 @@ String timeLabel(Timestamp? ts) {
 }
 
 String lastSeenLabel(AppUser u) {
+  if (presenceHiddenFromMe(u.uid)) return '';
   if (u.online) return 'Online';
   if (u.lastSeen == null) return 'Offline';
   return 'Last seen ${timeLabel(u.lastSeen)}';
@@ -641,7 +642,12 @@ Future<bool> confirmDialog(BuildContext context, String title, String body,
 class BadgePill extends StatelessWidget {
   final String badge;
   final bool showName;
-  const BadgePill({super.key, required this.badge, this.showName = false});
+  final bool iconOnly;
+  const BadgePill(
+      {super.key,
+      required this.badge,
+      this.showName = false,
+      this.iconOnly = false});
 
   @override
   Widget build(BuildContext context) {
@@ -659,9 +665,11 @@ class BadgePill extends StatelessWidget {
       _ => ('', CupertinoIcons.circle, const [Colors.transparent]),
     };
     if (label.isEmpty) return const SizedBox.shrink();
-    // Icon-only by default; Developer always keeps its name. Admin may
-    // grant any badge "with name" (users.showBadgeName).
-    final withName = badge == 'developer' || showName;
+    // Icon-only by default; Developer keeps its name where there is room.
+    // Compact rows (chat header/list) force iconOnly so the badge label
+    // can never crowd out the person's name. Admin may grant any badge
+    // "with name" (users.showBadgeName).
+    final withName = !iconOnly && (badge == 'developer' || showName);
     final fg = badge == 'developer' ? const Color(0xFF3A2A00) : Colors.white;
     return Tooltip(
       message: label,
@@ -705,7 +713,9 @@ class Avatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final initial = user.name.isNotEmpty ? user.name[0].toUpperCase() : '?';
-    return Stack(
+    return ValueListenableBuilder<Set<String>>(
+      valueListenable: blockedEitherUids,
+      builder: (context, blocked, _) => Stack(
       children: [
         Container(
           width: size,
@@ -727,7 +737,9 @@ class Avatar extends StatelessWidget {
                       color: Colors.white))
               : null,
         ),
-        if (user.online && prefBool('showOnlineDot'))
+        if (user.online &&
+            prefBool('showOnlineDot') &&
+            !blocked.contains(user.uid))
           Positioned(
             right: 1,
             bottom: 1,
@@ -741,7 +753,8 @@ class Avatar extends StatelessWidget {
               ),
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -749,28 +762,58 @@ class Avatar extends StatelessWidget {
 class NameWithBadge extends StatelessWidget {
   final AppUser user;
   final double fontSize;
-  const NameWithBadge({super.key, required this.user, this.fontSize = 17});
+
+  /// Compact rows (chat header, chat list): badge is a small icon chip
+  /// only, so the display name always stays visible first.
+  final bool compact;
+  const NameWithBadge(
+      {super.key,
+      required this.user,
+      this.fontSize = 17,
+      this.compact = false});
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Flexible(
-          child: Text(user.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  fontSize: fontSize,
-                  fontWeight: FontWeight.w700,
-                  color: textMain)),
-        ),
-        if (user.badge != 'none')...[
-          const SizedBox(width: 7),
-          BadgePill(badge: user.badge, showName: user.showBadgeName),
+    // Real display name first; never let a badge label or an empty name
+    // field replace it.
+    final displayName = user.name.trim().isNotEmpty
+        ? user.name.trim()
+        : (user.username.trim().isNotEmpty ? user.username.trim() : 'User');
+    final hasBadge = user.badge != 'none';
+    final badgeWithName = hasBadge &&
+        !compact &&
+        (user.badge == 'developer' || user.showBadgeName);
+    // Reserve room for the badge up front. The old Flexible-inside-a-
+    // shrink-wrapped Row collapsed the name text to zero width in the
+    // chat header, leaving only the "Developer" pill on screen.
+    final badgeReserve = !hasBadge ? 0.0 : (badgeWithName ? 112.0 : 34.0);
+    return LayoutBuilder(builder: (context, constraints) {
+      final double nameMaxWidth = constraints.hasBoundedWidth
+          ? math.max(48.0, constraints.maxWidth - badgeReserve)
+          : double.infinity;
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: nameMaxWidth),
+            child: Text(displayName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: fontSize,
+                    fontWeight: FontWeight.w700,
+                    color: textMain)),
+          ),
+          if (hasBadge) ...[
+            const SizedBox(width: 7),
+            BadgePill(
+                badge: user.badge,
+                showName: user.showBadgeName,
+                iconOnly: compact),
+          ],
         ],
-      ],
-    );
+      );
+    });
   }
 }
 
