@@ -22,6 +22,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 part 'features.dart';
 part 'chat.dart';
@@ -32,17 +33,16 @@ part 'premium.dart';
 part 'extra.dart';
 part 'profile.dart';
 part 'group.dart';
+part 'call.dart';
 
 // ---------------------------------------------------------------------------
 // Config
 // ---------------------------------------------------------------------------
 
-/// Signing up with this email OR with username "yuta" grants admin role +
-/// Developer badge. Change before sharing the app widely.
-const String adminEmail = 'admin@lumichat.app';
-const String adminUsername = 'yuta';
-const int appVersionCode = 8;
-const String appVersionName = '1.7.0';
+// Final rules: no admin bootstrap. New accounts are plain users;
+// only an existing admin can grant badges/roles from the Admin tab.
+const int appVersionCode = 9;
+const String appVersionName = '1.8.0';
 
 /// Cloudflare Worker that receives raw image bytes and stores them in the
 /// R2 bucket `lumi-chat-media` (secret key stays server-side, never in app).
@@ -909,8 +909,6 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
         throw 'This username is already taken';
       }
       final email = widget.user.email ?? '';
-      final isDev =
-          email.toLowerCase() == adminEmail || username == adminUsername;
       await db.collection('users').doc(widget.user.uid).set({
         'name': name,
         'username': username,
@@ -919,8 +917,8 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
         'photoUrl': '',
         'songTitle': '',
         'songUrl': '',
-        'badge': isDev ? 'developer' : 'none',
-        'role': isDev ? 'admin' : 'user',
+        'badge': 'none',
+        'role': 'user',
         'banned': false,
         'online': true,
         'lastSeen': FieldValue.serverTimestamp(),
@@ -1312,8 +1310,6 @@ class _LoginPageState extends State<LoginPage> {
           }
         }
         rememberAccountEmail(email);
-        final isDev = email.toLowerCase() == adminEmail ||
-            username == adminUsername;
         if (!existing.exists) {
           await db.collection('users').doc(cred.user!.uid).set({
           'name': name,
@@ -1323,8 +1319,8 @@ class _LoginPageState extends State<LoginPage> {
           'photoUrl': '',
           'songTitle': '',
           'songUrl': '',
-          'badge': isDev ? 'developer' : 'none',
-          'role': isDev ? 'admin' : 'user',
+          'badge': 'none',
+          'role': 'user',
           'banned': false,
           'online': true,
           'lastSeen': FieldValue.serverTimestamp(),
@@ -1579,7 +1575,8 @@ class _HomePageState extends State<HomePage> {
       if (me.isAdmin) (CupertinoIcons.shield_fill, 'Admin'),
     ];
     return Scaffold(
-      body: IndexedStack(index: tab, children: pages),
+      body: IncomingCallWatcher(
+          me: me, child: IndexedStack(index: tab, children: pages)),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(
           color: Color(0xF2151A2E),
