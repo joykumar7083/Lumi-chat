@@ -127,6 +127,8 @@ jobs:
           manifest = 'android/app/src/main/AndroidManifest.xml'
           ms = open(manifest).read()
           for perm in ['android.permission.RECORD_AUDIO',
+                       'android.permission.MODIFY_AUDIO_SETTINGS',
+                       'android.permission.WAKE_LOCK',
                        'android.permission.POST_NOTIFICATIONS']:
               if perm not in ms:
                   ms = ms.replace('<application',
@@ -142,6 +144,8 @@ jobs:
           open(manifest, 'w').write(ms)
           ms = open(manifest).read()
           assert 'RECORD_AUDIO' in ms, 'manifest RECORD_AUDIO patch missing'
+          assert 'MODIFY_AUDIO_SETTINGS' in ms, 'manifest MODIFY_AUDIO_SETTINGS patch missing'
+          assert 'WAKE_LOCK' in ms, 'manifest WAKE_LOCK patch missing'
           assert 'POST_NOTIFICATIONS' in ms, 'manifest POST_NOTIFICATIONS patch missing'
           assert 'com.yalantis.ucrop.UCropActivity' in ms, 'manifest UCropActivity patch missing'
           print('gradle patch OK')
