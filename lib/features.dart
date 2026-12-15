@@ -15,7 +15,7 @@ class FriendsPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return SafeArea(
       child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: db.collection('users').snapshots(),
+        stream: usersStream(),
         builder: (context, usersSnap) {
           final byId = <String, AppUser>{
             for (final d in usersSnap.data?.docs ?? [])
@@ -50,10 +50,7 @@ class FriendsPage extends StatelessWidget {
               FollowRequestsSection(me: me),
               // Incoming requests
               StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                stream: db
-                   .collection('friendRequests')
-                   .where('toUid', isEqualTo: me.uid)
-                   .snapshots(),
+                stream: friendRequestsStream(me.uid),
                 builder: (context, snap) {
                   final docs = snap.data?.docs ?? [];
                   if (docs.isEmpty) return const SizedBox.shrink();
@@ -149,6 +146,7 @@ class FriendsPage extends StatelessWidget {
                 stream: db
                    .collection('friendRequests')
                    .where('fromUid', isEqualTo: me.uid)
+                   .limit(50)
                    .snapshots(),
                 builder: (context, snap) {
                   final docs = snap.data?.docs ?? [];
@@ -172,6 +170,7 @@ class FriendsPage extends StatelessWidget {
                 stream: db
                    .collection('friendships')
                    .where('users', arrayContains: me.uid)
+                   .limit(100)
                    .snapshots(),
                 builder: (context, fsnap) {
                   final friendIds = <String>[
@@ -183,6 +182,7 @@ class FriendsPage extends StatelessWidget {
                     stream: db
                        .collection('closeFriends')
                        .where('ownerUid', isEqualTo: me.uid)
+                       .limit(100)
                        .snapshots(),
                     builder: (context, csnap) {
                       final closeIds = <String>{
@@ -1468,7 +1468,7 @@ class ForwardPage extends StatelessWidget {
             style: TextStyle(color: textMain, fontWeight: FontWeight.w700)),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: db.collection('users').snapshots(),
+        stream: usersStream(),
         builder: (context, usersSnap) {
           final byId = <String, AppUser>{
             for (final d in usersSnap.data?.docs ?? [])
@@ -1479,6 +1479,7 @@ class ForwardPage extends StatelessWidget {
               stream: db
                  .collection('friendships')
                  .where('users', arrayContains: me.uid)
+                 .limit(100)
                  .snapshots(),
               builder: (context, snap) {
                 final ids = <String>[
@@ -1517,10 +1518,7 @@ class ForwardPage extends StatelessWidget {
               },
             ),
             StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: db
-                 .collection('groups')
-                 .where('members', arrayContains: me.uid)
-                 .snapshots(),
+              stream: groupsStream(me.uid),
               builder: (context, snap) {
                 final docs = snap.data?.docs ?? [];
                 return Column(children: [
@@ -1584,7 +1582,7 @@ class UserListPage extends StatelessWidget {
                 color: textMain, fontWeight: FontWeight.w700)),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: db.collection('users').snapshots(),
+        stream: usersStream(),
         builder: (context, usersSnap) {
           final byId = <String, AppUser>{
             for (final d in usersSnap.data?.docs ?? [])
@@ -1657,7 +1655,7 @@ class BlockedUsersPage extends StatelessWidget {
             style: TextStyle(color: textMain, fontWeight: FontWeight.w700)),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-        stream: db.collection('users').snapshots(),
+        stream: usersStream(),
         builder: (context, usersSnap) {
           final byId = <String, AppUser>{
             for (final d in usersSnap.data?.docs ?? [])
@@ -1667,6 +1665,7 @@ class BlockedUsersPage extends StatelessWidget {
             stream: db
                .collection('blockedUsers')
                .where('blockerUid', isEqualTo: me.uid)
+               .limit(100)
                .snapshots(),
             builder: (context, snap) {
               final docs = snap.data?.docs ?? [];
@@ -1927,7 +1926,7 @@ class StoryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-      stream: db.collection('stories').snapshots(),
+      stream: storiesStream(),
       builder: (context, snap) {
         final now = DateTime.now();
         final active = (snap.data?.docs ?? []).where((d) {
@@ -1938,6 +1937,7 @@ class StoryRow extends StatelessWidget {
           stream: db
              .collection('closeFriends')
              .where('friendUid', isEqualTo: me.uid)
+             .limit(100)
              .snapshots(),
           builder: (context, cfSnap) {
             final closePosters = <String>{
@@ -1948,6 +1948,7 @@ class StoryRow extends StatelessWidget {
               stream: db
                  .collection('follows')
                  .where('followerUid', isEqualTo: me.uid)
+                 .limit(100)
                  .snapshots(),
               builder: (context, folSnap) {
                 final followingIds = <String>{
@@ -1958,6 +1959,7 @@ class StoryRow extends StatelessWidget {
               stream: db
                  .collection('friendships')
                  .where('users', arrayContains: me.uid)
+                 .limit(100)
                  .snapshots(),
               builder: (context, frSnap) {
                 final friendIds = <String>{
@@ -1970,6 +1972,7 @@ class StoryRow extends StatelessWidget {
               stream: db
                  .collection('blockedUsers')
                  .where('blockerUid', isEqualTo: me.uid)
+                 .limit(100)
                  .snapshots(),
               builder: (context, bSnap) {
                 final blocked = <String>{
@@ -2024,12 +2027,14 @@ class StoryRow extends StatelessWidget {
                                   ?.millisecondsSinceEpoch ??
                               0));
                 }
-                final uids = byUser.keys.toList()
-                 ..sort((a, b) {
-                    if (a == me.uid) return -1;
-                    if (b == me.uid) return 1;
-                    return 0;
-                  });
+                final uids = (byUser.keys.toList()
+                      ..sort((a, b) {
+                        if (a == me.uid) return -1;
+                        if (b == me.uid) return 1;
+                        return 0;
+                      }))
+                    .take(30)
+                    .toList();
                 return SizedBox(
                   height: 104,
                   child: ListView(
