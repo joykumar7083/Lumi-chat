@@ -37,7 +37,7 @@ Future<void> backfillProfile(AppUser me) async {
     // Force-logout flag set by admin: sign out once, then clear it.
     if (d['forceLogout'] == true) {
       await ref.set({'forceLogout': false}, SetOptions(merge: true));
-      await auth.signOut();
+      await lumiSignOut();
       return;
     }
     // Temporary ban expiry: auto-unban when the time has passed.
