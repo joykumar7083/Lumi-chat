@@ -477,6 +477,12 @@ class _ChatPageState extends State<ChatPage> {
                   ]),
                 ),
                 actions: [
+                  IconButton(
+                    icon: const Icon(CupertinoIcons.phone_fill,
+                        color: purple),
+                    tooltip: 'Audio call',
+                    onPressed: () => startAudioCall(context, me, other),
+                  ),
                   StreamBuilder<bool>(
                     stream: blockedEitherStream(me.uid, other.uid),
                     builder: (context, bs) {
