@@ -133,35 +133,48 @@ jobs:
           assert '35' in app, 'compileSdk 35 patch missing in app gradle'
           # --- Root gradle: force compileSdk 35 on ALL plugin modules ---
           # flutter_webrtc compiles against android-31 by default while its
-          # dependencies require 34+ (build #64 failure). afterEvaluate in
-          # the root project runs after each plugin sets its own value, so
-          # this override wins for every library/app subproject.
+          # dependencies require 34+ (build #64 failure).
           # AGP 9 (build #81): android.newDsl=true is the default, so the old
           # com.android.build.gradle.LibraryExtension / AppExtension types
           # are deprecated/unused and their compileSdk is unresolved at
           # Kotlin script compile time. Use the new DSL API types
           # com.android.build.api.dsl.LibraryExtension /
           # ApplicationExtension, which expose a writable compileSdk.
+          # Build #82: registering afterEvaluate from the root subprojects
+          # block fails ("Cannot run Project.afterEvaluate when project
+          # already evaluated") because Flutter plugin subprojects are
+          # already evaluated by then. Use pluginManager.withPlugin hooks
+          # instead: for an already-applied plugin the callback fires
+          # immediately (after the module's own android{} block, so 35
+          # wins); for a not-yet-applied plugin it fires on apply.
           root_kts = 'android/build.gradle.kts'
           root_groovy = 'android/build.gradle'
-          override_kts = '''
+          override_kts = """
           subprojects {
-              afterEvaluate {
-                  extensions.findByType(com.android.build.api.dsl.LibraryExtension::class.java)?.let {
-                      it.compileSdk = 35
-                  }
-                  extensions.findByType(com.android.build.api.dsl.ApplicationExtension::class.java)?.let {
-                      it.compileSdk = 35
-                  }
+              pluginManager.withPlugin("com.android.library") {
+                  extensions.findByType(com.android.build.api.dsl.LibraryExtension::class.java)?.compileSdk = 35
+              }
+              pluginManager.withPlugin("com.android.application") {
+                  extensions.findByType(com.android.build.api.dsl.ApplicationExtension::class.java)?.compileSdk = 35
               }
           }
-          '''
+          """
           # Groovy is dynamically typed, so no compile-time type reference:
           # set the new-DSL compileSdk property when present, and fall back
           # to the legacy compileSdkVersion method on older AGP.
-          override_groovy = '''
+          override_groovy = """
           subprojects { project ->
-              project.afterEvaluate {
+              project.pluginManager.withPlugin('com.android.library') {
+                  def androidExt = project.extensions.findByName('android')
+                  if (androidExt != null) {
+                      try {
+                          androidExt.compileSdk = 35
+                      } catch (Exception ignored) {
+                          androidExt.compileSdkVersion(35)
+                      }
+                  }
+              }
+              project.pluginManager.withPlugin('com.android.application') {
                   def androidExt = project.extensions.findByName('android')
                   if (androidExt != null) {
                       try {
@@ -172,36 +185,60 @@ jobs:
                   }
               }
           }
-          '''
+          """
+          OVERRIDE_MARKERS = ('compileSdk = 35', 'compileSdkVersion 35',
+                              'compileSdkVersion(35)', 'LibraryExtension',
+                              'AppExtension', 'ApplicationExtension',
+                              'androidExt')
+          def strip_old_override(text):
+              # Remove any previous compileSdk subprojects block (deprecated
+              # types, afterEvaluate new-DSL, or legacy Groovy) by brace
+              # matching, so migration never appends a duplicate and no
+              # stale afterEvaluate/deprecated block survives to fail again.
+              while True:
+                  m = re.search(r'\nsubprojects\s*(\{[^}]*->)?\s*\{', text)
+                  if not m:
+                      return text
+                  brace = text.index('{', m.start() + len('\nsubprojects'))
+                  depth = 0
+                  i = brace
+                  while i < len(text):
+                      if text[i] == '{':
+                          depth += 1
+                      elif text[i] == '}':
+                          depth -= 1
+                          if depth == 0:
+                              break
+                      i += 1
+                  block = text[m.start():i + 1]
+                  if any(marker in block for marker in OVERRIDE_MARKERS):
+                      text = text[:m.start()] + text[i + 1:]
+                  else:
+                      return text
           if os.path.exists(root_kts):
-              rs = open(root_kts).read()
-              # Migrate a previously patched tree: rewrite the deprecated
-              # AGP <9 types in place instead of appending a second block
-              # (the old block would still fail script compilation).
-              rs = rs.replace('com.android.build.gradle.LibraryExtension',
-                              'com.android.build.api.dsl.LibraryExtension')
-              rs = rs.replace('com.android.build.gradle.AppExtension',
-                              'com.android.build.api.dsl.ApplicationExtension')
-              if 'com.android.build.api.dsl.LibraryExtension' not in rs:
-                  rs = rs + override_kts
+              rs = strip_old_override(open(root_kts).read())
+              rs = rs.rstrip() + '\n' + override_kts
               open(root_kts, 'w').write(rs)
               rs = open(root_kts).read()
+              assert 'pluginManager.withPlugin("com.android.library")' in rs, 'root kts library withPlugin hook missing'
+              assert 'pluginManager.withPlugin("com.android.application")' in rs, 'root kts application withPlugin hook missing'
               assert 'com.android.build.api.dsl.LibraryExtension' in rs, 'root kts LibraryExtension override missing'
               assert 'com.android.build.api.dsl.ApplicationExtension' in rs, 'root kts ApplicationExtension override missing'
               assert 'com.android.build.gradle.LibraryExtension' not in rs, 'deprecated LibraryExtension still present'
               assert 'com.android.build.gradle.AppExtension' not in rs, 'deprecated AppExtension still present'
+              assert 'afterEvaluate' not in rs, 'afterEvaluate still present (build #82 failure)'
+              assert rs.count('subprojects {') == 1, 'duplicate subprojects blocks in root kts'
               assert 'compileSdk = 35' in rs, 'root kts compileSdk override missing'
           elif os.path.exists(root_groovy):
-              rs = open(root_groovy).read()
-              # Drop the legacy-only override from a previously patched tree.
-              rs = re.sub(r"\nsubprojects \{ project ->\n    project\.afterEvaluate \{\n"
-                          r"        if \(project\.hasProperty\('android'\)\) \{\n"
-                          r"            project\.android \{ compileSdkVersion 35 \}\n"
-                          r"        \}\n    \}\n\}\n", '\n', rs)
-              if 'androidExt.compileSdk = 35' not in rs:
-                  rs = rs + override_groovy
+              rs = strip_old_override(open(root_groovy).read())
+              rs = rs.rstrip() + '\n' + override_groovy
               open(root_groovy, 'w').write(rs)
-              assert 'androidExt.compileSdk = 35' in open(root_groovy).read(), 'root groovy compileSdk override missing'
+              rs = open(root_groovy).read()
+              assert "pluginManager.withPlugin('com.android.library')" in rs, 'root groovy library withPlugin hook missing'
+              assert "pluginManager.withPlugin('com.android.application')" in rs, 'root groovy application withPlugin hook missing'
+              assert 'androidExt.compileSdk = 35' in rs, 'root groovy compileSdk override missing'
+              assert 'afterEvaluate' not in rs, 'afterEvaluate still present in root groovy (build #82 failure)'
+              assert rs.count('subprojects {') == 1, 'duplicate subprojects blocks in root groovy'
           else:
               sys.exit('root build.gradle(.kts) not found')
           # Suppress unsupported-compileSdk warnings as errors on older AGP.
