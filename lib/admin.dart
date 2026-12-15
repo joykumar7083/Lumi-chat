@@ -348,6 +348,62 @@ Future<void> adminBroadcast(BuildContext context, AppUser me) async {
 // All users manager + user detail
 // ---------------------------------------------------------------------------
 
+
+/// Admin display-count override: shown on profile only, real lists unchanged.
+/// Empty field = real count. Unlimited value, formatted 10K / 1M / 1B.
+Future<void> showDisplayCountsDialog(BuildContext context, AppUser target) async {
+  final fC = TextEditingController(
+      text: target.displayFollowers >= 0 ? '${target.displayFollowers}' : '');
+  final gC = TextEditingController(
+      text: target.displayFollowing >= 0 ? '${target.displayFollowing}' : '');
+  final pC = TextEditingController(
+      text: target.displayPosts >= 0 ? '${target.displayPosts}' : '');
+  int parse(TextEditingController c) {
+    final s = c.text.replaceAll(',', '').trim();
+    if (s.isEmpty) return -1;
+    final v = int.tryParse(s);
+    return (v == null || v < 0) ? -2 : v;
+  }
+
+  Widget field(String label, TextEditingController c) => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextField(
+          controller: c,
+          keyboardType: TextInputType.number,
+          style: const TextStyle(color: textMain),
+          decoration: inputDeco(label, CupertinoIcons.number),
+        ),
+      );
+  final ok = await lumiSheet<bool>(context,
+      title: 'Display counts @${target.username}',
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text(
+            'Shown on the profile only. Leave empty to show the real count. The real follower list does not change.',
+            style: TextStyle(color: textDim, height: 1.4)),
+        const SizedBox(height: 16),
+        field('Display followers (e.g. 100000)', fC),
+        field('Display following (optional)', gC),
+        field('Display posts (optional)', pC),
+        GradientButton(
+            label: 'Save display counts',
+            onTap: () => Navigator.pop(context, true)),
+      ]));
+  if (ok != true) return;
+  final f = parse(fC), g = parse(gC), p = parse(pC);
+  if (f == -2 || g == -2 || p == -2) {
+    if (context.mounted) {
+      showToast(context, 'Enter numbers only, or leave empty', error: true);
+    }
+    return;
+  }
+  await db.collection('users').doc(target.uid).update({
+    'displayFollowers': f,
+    'displayFollowing': g,
+    'displayPosts': p,
+  });
+  if (context.mounted) showToast(context, 'Display counts updated');
+}
+
 class AdminUsersPage extends StatefulWidget {
   final AppUser me;
   final String initialFilter;
@@ -931,6 +987,14 @@ class AdminUserDetailPage extends StatelessWidget {
                             () => ref.update({'name': name, 'bio': bio}),
                             'Profile updated');
                       }),
+                  MenuRow(
+                      icon: CupertinoIcons.person_2_fill,
+                      title: 'Display counts',
+                      subtitle: u.displayFollowers >= 0
+                          ? 'Followers shown as ${formatCount(u.displayFollowers)}'
+                          : 'Set shown follower / following / post counts',
+                      color: const Color(0xFFF5C542),
+                      onTap: () => showDisplayCountsDialog(context, u)),
                   MenuRow(
                       icon: CupertinoIcons.photo_fill,
                       title: 'Change profile photo',
