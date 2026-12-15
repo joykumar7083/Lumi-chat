@@ -23,6 +23,7 @@ import 'package:record/record.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:open_filex/open_filex.dart';
 
 part 'features.dart';
 part 'chat.dart';
@@ -34,6 +35,9 @@ part 'extra.dart';
 part 'profile.dart';
 part 'group.dart';
 part 'call.dart';
+part 'ui.dart';
+part 'admin.dart';
+part 'settings.dart';
 
 // ---------------------------------------------------------------------------
 // Config
@@ -41,8 +45,8 @@ part 'call.dart';
 
 // Final rules: no admin bootstrap. New accounts are plain users;
 // only an existing admin can grant badges/roles from the Admin tab.
-const int appVersionCode = 9;
-const String appVersionName = '1.8.0';
+const int appVersionCode = 10;
+const String appVersionName = '1.9.0';
 
 /// Cloudflare Worker that receives raw image bytes and stores them in the
 /// R2 bucket `lumi-chat-media` (secret key stays server-side, never in app).
@@ -119,6 +123,7 @@ Future<void> pushNotify(String toUid, String title, String body,
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
+  await loadAppPrefs();
   await setupNotifications();
   runApp(const LumiApp());
 }
@@ -128,20 +133,29 @@ class LumiApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'Lumi Chat',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: bg,
-        colorScheme: const ColorScheme.dark(
-          primary: purple,
-          surface: card,
+    return ValueListenableBuilder<Map<String, dynamic>>(
+      valueListenable: appPrefs,
+      builder: (context, prefs, _) => MaterialApp(
+        title: 'Lumi Chat',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          brightness: Brightness.dark,
+          scaffoldBackgroundColor:
+              prefBool('amoled', def: false) ? Colors.black : bg,
+          colorScheme: ColorScheme.dark(
+            primary: accentColors.$1,
+            surface: card,
+          ),
+          useMaterial3: true,
         ),
-        useMaterial3: true,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(prefDouble('fontScale'))),
+          child: child ?? const SizedBox.shrink(),
+        ),
+        navigatorKey: navigatorKey,
+        home: const AuthGate(),
       ),
-      navigatorKey: navigatorKey,
-      home: const AuthGate(),
     );
   }
 }
@@ -165,6 +179,9 @@ class AppUser {
   final String songUrl;
   final String banReason;
   final bool isPrivate;
+  final String birthday;
+  final String profileLink;
+  final int profileViews;
 
   const AppUser({
     required this.uid,
@@ -181,6 +198,9 @@ class AppUser {
     this.songUrl = '',
     this.banReason = '',
     this.isPrivate = false,
+    this.birthday = '',
+    this.profileLink = '',
+    this.profileViews = 0,
   });
 
   factory AppUser.fromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
@@ -200,6 +220,9 @@ class AppUser {
       songUrl: (d['songUrl'] ?? '').toString(),
       banReason: (d['banReason'] ?? '').toString(),
       isPrivate: d['isPrivate'] == true,
+      birthday: (d['birthday'] ?? '').toString(),
+      profileLink: (d['profileLink'] ?? '').toString(),
+      profileViews: (d['profileViews'] as num?)?.toInt() ?? 0,
     );
   }
 
@@ -441,10 +464,11 @@ Future<String?> cropImage(
 Future<String?> pickAndUploadImage(
     {ImageCropKind kind = ImageCropKind.chat,
     void Function(double progress)? onProgress}) async {
+  final saver = prefBool('dataSaver', def: false);
   final picked = await ImagePicker().pickImage(
     source: ImageSource.gallery,
-    imageQuality: 92,
-    maxWidth: 2048,
+    imageQuality: saver ? 62 : 92,
+    maxWidth: saver ? 1080 : 2048,
   );
   if (picked == null) return null;
   final croppedPath = switch (kind) {
@@ -563,27 +587,9 @@ void showToast(BuildContext context, String msg, {bool error = false}) {
 }
 
 Future<bool> confirmDialog(BuildContext context, String title, String body,
-    {String action = 'OK', bool destructive = false}) async {
-  final r = await showCupertinoDialog<bool>(
-    context: context,
-    builder: (_) => CupertinoAlertDialog(
-      title: Text(title),
-      content: Text(body),
-      actions: [
-        CupertinoDialogAction(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('Cancel'),
-        ),
-        CupertinoDialogAction(
-          isDestructiveAction: destructive,
-          onPressed: () => Navigator.pop(context, true),
-          child: Text(action),
-        ),
-      ],
-    ),
-  );
-  return r ?? false;
-}
+        {String action = 'OK', bool destructive = false}) =>
+    lumiConfirm(context, title, body,
+        action: action, destructive: destructive);
 
 // ---------------------------------------------------------------------------
 // Badge + avatar widgets
@@ -736,11 +742,11 @@ class GradientButton extends StatelessWidget {
         height: 54,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          gradient: const LinearGradient(colors: [purple, purple2]),
+          gradient: LinearGradient(colors: [accentColors.$1, accentColors.$2]),
           borderRadius: BorderRadius.circular(18),
           boxShadow: [
             BoxShadow(
-                color: purple.withValues(alpha: 0.4),
+                color: accentColors.$1.withValues(alpha: 0.4),
                 blurRadius: 18,
                 offset: const Offset(0, 8)),
           ],
@@ -774,6 +780,38 @@ class AuthGate extends StatefulWidget {
 class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   String? _presenceUid;
   bool _updateDismissed = false;
+  bool _pinVerified = false;
+  bool _sessionHooksDone = false;
+
+  Future<void> _sessionHooks(AppUser me, Map<String, dynamic> cfg) async {
+    if (_sessionHooksDone) return;
+    _sessionHooksDone = true;
+    // Login activity (once per app session).
+    try {
+      await db.collection('loginActivity').add({
+        'uid': me.uid,
+        'device': 'Android device',
+        'at': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+    sendDueScheduledMessages(me);
+    // Welcome message from admin config, shown once per message text.
+    final welcome = (cfg['welcomeMessage'] ?? '').toString();
+    if (welcome.isNotEmpty &&
+        prefString('welcomeSeen') != welcome &&
+        mounted) {
+      await setPref('welcomeSeen', welcome);
+      if (mounted) {
+        await lumiDialog<void>(context,
+            title: 'Welcome to Lumi Chat 💜',
+            subtitle: welcome,
+            child: const SizedBox.shrink(),
+            actions: [
+              lumiActionBtn('Got it', () => Navigator.pop(context)),
+            ]);
+      }
+    }
+  }
   @override
   void initState() {
     super.initState();
@@ -791,8 +829,9 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
     if (u == null) return;
     try {
       await db.collection('users').doc(u.uid).update({
-        'online': online,
-        'lastSeen': FieldValue.serverTimestamp(),
+        'online': online && prefBool('activityStatus'),
+        if (prefBool('lastSeenPrivacy'))
+          'lastSeen': FieldValue.serverTimestamp(),
       });
     } catch (_) {}
   }
@@ -836,6 +875,15 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
               stream: db.collection('config').doc('app').snapshots(),
               builder: (context, cs) {
                 final cfg = cs.data?.data() ?? <String, dynamic>{};
+                WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => _sessionHooks(me, cfg));
+                final pinHashSaved = prefString('twoStepPinHash');
+                if (pinHashSaved.isNotEmpty && !_pinVerified) {
+                  return TwoStepPinPage(
+                    me: me,
+                    onVerified: () => setState(() => _pinVerified = true),
+                  );
+                }
                 final maintenance = cfg['maintenance'] == true;
                 if (maintenance && !me.isAdmin) {
                   return MaintenancePage(
@@ -1007,7 +1055,7 @@ class MaintenancePage extends StatelessWidget {
   }
 }
 
-class UpdatePage extends StatelessWidget {
+class UpdatePage extends StatefulWidget {
   final bool forced;
   final String message;
   final String url;
@@ -1023,39 +1071,151 @@ class UpdatePage extends StatelessWidget {
       required this.dismissed,
       required this.child});
   @override
+  State<UpdatePage> createState() => _UpdatePageState();
+}
+
+class _UpdatePageState extends State<UpdatePage> {
+  double? progress;
+  String status = '';
+
+  Future<void> _downloadAndInstall() async {
+    final url = widget.url.trim();
+    if (url.isEmpty) {
+      showToast(context, 'Update link is not set by admin yet', error: true);
+      return;
+    }
+    // Non-APK links (store/page) open in the browser as before.
+    if (!url.toLowerCase().contains('.apk')) {
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      return;
+    }
+    setState(() {
+      progress = 0;
+      status = 'Downloading update...';
+    });
+    try {
+      final req = http.Request('GET', Uri.parse(url));
+      final streamed = await req.send().timeout(const Duration(minutes: 5));
+      if (streamed.statusCode != 200) {
+        throw Exception('Download failed (${streamed.statusCode})');
+      }
+      final total = streamed.contentLength ?? 0;
+      final dir = await getApplicationDocumentsDirectory();
+      final file = File('${dir.path}/lumi-update.apk');
+      final sink = file.openWrite();
+      var received = 0;
+      await for (final chunk in streamed.stream) {
+        sink.add(chunk);
+        received += chunk.length;
+        if (mounted && total > 0) {
+          setState(() {
+            progress = received / total;
+            status =
+                'Downloading... ${fmtBytes(received)} / ${fmtBytes(total)}';
+          });
+        }
+      }
+      await sink.close();
+      if (!mounted) return;
+      setState(() {
+        progress = 1;
+        status = 'Download complete — opening installer...';
+      });
+      final result = await OpenFilex.open(file.path,
+          type: 'application/vnd.android.package-archive');
+      if (result.type != ResultType.done && mounted) {
+        // Fallback: browser download.
+        await launchUrl(Uri.parse(url),
+            mode: LaunchMode.externalApplication);
+        showToast(context,
+            'Installer could not open here — opened download in browser. Allow "install unknown apps" for Lumi Chat if asked.');
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          progress = null;
+          status = '';
+        });
+        showToast(context, e.toString(), error: true);
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!forced && dismissed) return child;
+    if (!widget.forced && widget.dismissed) return widget.child;
+    final p = progress;
     return Scaffold(
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(CupertinoIcons.arrow_down_circle_fill,
-                size: 72, color: purple),
-            const SizedBox(height: 20),
+            Container(
+              width: 92,
+              height: 92,
+              decoration: BoxDecoration(
+                gradient:
+                    LinearGradient(colors: [accentColors.$1, accentColors.$2]),
+                borderRadius: BorderRadius.circular(28),
+                boxShadow: [
+                  BoxShadow(
+                      color: accentColors.$1.withValues(alpha: 0.4),
+                      blurRadius: 30,
+                      offset: const Offset(0, 14)),
+                ],
+              ),
+              child: const Icon(CupertinoIcons.arrow_down_circle_fill,
+                  size: 50, color: Colors.white),
+            ),
+            const SizedBox(height: 24),
             const Text('Update available',
                 style: TextStyle(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
+                    fontSize: 27,
+                    fontWeight: FontWeight.w900,
                     color: textMain)),
             const SizedBox(height: 10),
-            Text(message,
+            Text(widget.message,
                 textAlign: TextAlign.center,
                 style: const TextStyle(color: textDim, height: 1.5)),
-            const SizedBox(height: 24),
+            if (p != null) ...[
+              const SizedBox(height: 26),
+              Row(children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: p <= 0 ? null : p,
+                      minHeight: 11,
+                      backgroundColor: card2,
+                      valueColor:
+                          AlwaysStoppedAnimation<Color>(accentColors.$1),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text('${(p * 100).round()}%',
+                    style: TextStyle(
+                        color: accentColors.$1,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900)),
+              ]),
+              const SizedBox(height: 10),
+              Text(status,
+                  style: const TextStyle(color: textDim, fontSize: 13)),
+            ],
+            const SizedBox(height: 26),
             GradientButton(
-              label: 'Update now',
-              onTap: () async {
-                if (url.isNotEmpty) {
-                  await launchUrl(Uri.parse(url),
-                      mode: LaunchMode.externalApplication);
-                }
-              },
+              label: p == null
+                  ? 'Download & install update'
+                  : p >= 1
+                      ? 'Opening installer...'
+                      : 'Downloading... ${(p * 100).round()}%',
+              onTap: p == null ? _downloadAndInstall : () {},
             ),
-            if (!forced) ...[
+            if (!widget.forced && p == null) ...[
               const SizedBox(height: 12),
               TextButton(
-                  onPressed: onLater,
+                  onPressed: widget.onLater,
                   child: const Text('Later',
                       style: TextStyle(color: textDim))),
             ],
@@ -1278,6 +1438,9 @@ class _LoginPageState extends State<LoginPage> {
     setState(() => busy = true);
     try {
       if (signup) {
+        if (!await featureEnabled('flagSignup')) {
+          throw 'New signups are temporarily closed by the admin.';
+        }
         final name = nameC.text.trim();
         final username = userC.text.trim().toLowerCase();
         if (name.isEmpty || username.length < 3) {
@@ -1801,6 +1964,7 @@ class _ChatListPageState extends State<ChatListPage> {
             ]),
           ),
           StoryRow(me: me),
+          BirthdayBanner(me: me),
           MessageRequestsEntry(me: me),
           ChannelsSection(me: me),
           StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
@@ -1811,7 +1975,7 @@ class _ChatListPageState extends State<ChatListPage> {
               final stamp = (d?['createdAt'] as Timestamp?)
                   ?.millisecondsSinceEpoch
                   .toString();
-              if (text.isEmpty || stamp == dismissedAnnouncement) {
+              if (text.isEmpty || stamp == dismissedAnnouncement || stamp == prefString('dismissedNotice')) {
                 return const SizedBox.shrink();
               }
               return Container(
@@ -1834,8 +1998,25 @@ class _ChatListPageState extends State<ChatListPage> {
                                 color: Colors.white,
                                 fontWeight: FontWeight.w600))),
                     GestureDetector(
-                      onTap: () =>
-                          setState(() => dismissedAnnouncement = stamp),
+                      onTap: () {
+                        setState(() => dismissedAnnouncement = stamp);
+                        if (stamp != null) setPref('dismissedNotice', stamp);
+                      },
+                      onLongPress: me.isAdmin
+                          ? () async {
+                              final ok = await lumiConfirm(context,
+                                  'Remove notice for everyone?',
+                                  'Admin: delete this announcement.',
+                                  action: 'Remove', destructive: true);
+                              if (ok) {
+                                await db
+                                    .collection('announcements')
+                                    .doc('latest')
+                                    .delete();
+                                await adminLog(me, 'remove_notice', text);
+                              }
+                            }
+                          : null,
                       child: const Icon(CupertinoIcons.xmark,
                           color: Colors.white70, size: 18),
                     ),
@@ -2477,6 +2658,33 @@ class ProfilePage extends StatelessWidget {
               ),
             ),
           ]),
+          const SizedBox(height: 12),
+          GestureDetector(
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => SettingsPage(me: me)),
+            ),
+            child: Container(
+              height: 54,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                      colors: [accentColors.$1, accentColors.$2]),
+                  borderRadius: BorderRadius.circular(18)),
+              child: const Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(CupertinoIcons.settings_solid,
+                        color: Colors.white, size: 19),
+                    SizedBox(width: 9),
+                    Text('Settings',
+                        style: TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16)),
+                  ]),
+            ),
+          ),
           const SizedBox(height: 12),
           GestureDetector(
             onTap: () => Navigator.push(
