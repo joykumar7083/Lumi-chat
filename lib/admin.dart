@@ -1785,9 +1785,12 @@ class AdminAppControl extends StatelessWidget {
                 icon: CupertinoIcons.arrow_down_circle_fill,
                 title: 'Update settings',
                 subtitle:
-                   'Latest ${cfg['latestVersionCode'] ?? 0} • Min ${cfg['minVersionCode'] ?? 0}',
+                   'Latest ${cfg['latestVersionCode'] ?? 0} • Min ${cfg['minVersionCode'] ?? 0} • ${cfg['updatePublished'] == false ? 'Hidden' : 'Live'}',
                 color: const Color(0xFF2DD4BF),
-                onTap: () => _updateSettings(context, cfg, setCfg)),
+                onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                        builder: (_) => AdminUpdatePage(me: me)))),
             MenuRow(
                 icon: CupertinoIcons.text_bubble_fill,
                 title: 'Welcome message',
@@ -1851,62 +1854,6 @@ class AdminAppControl extends StatelessWidget {
     );
   }
 
-  Future<void> _updateSettings(
-      BuildContext context,
-      Map<String, dynamic> cfg,
-      Future<void> Function(Map<String, dynamic>, String) setCfg) async {
-    final latestC = TextEditingController(
-        text: '${(cfg['latestVersionCode'] as num?)?.toInt() ?? appVersionCode}');
-    final minC = TextEditingController(
-        text: '${(cfg['minVersionCode'] as num?)?.toInt() ?? 0}');
-    final urlC =
-        TextEditingController(text: (cfg['updateUrl'] ?? '').toString());
-    final msgC = TextEditingController(
-        text: (cfg['updateMessage'] ?? 'A new version is available. Please update.')
-           .toString());
-    final maintC = TextEditingController(
-        text: (cfg['maintenanceMessage'] ??
-               'The app is under maintenance. Please check back soon.')
-           .toString());
-    Widget field(String label, TextEditingController c, IconData icon,
-            {TextInputType? type}) =>
-        Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: TextField(
-            controller: c,
-            keyboardType: type,
-            style: const TextStyle(color: textMain),
-            decoration: inputDeco(label, icon),
-          ),
-        );
-    final ok = await lumiDialog<bool>(context,
-        title: 'App update settings',
-        subtitle: 'In-app update downloads this APK with a progress bar.',
-        child: Column(children: [
-          field('Latest version code', latestC, CupertinoIcons.number,
-              type: TextInputType.number),
-          field('Min version code (force)', minC, CupertinoIcons.number,
-              type: TextInputType.number),
-          field('Update APK link (direct.apk)', urlC, CupertinoIcons.link),
-          field('Update message', msgC, CupertinoIcons.text_bubble),
-          field('Maintenance message', maintC, CupertinoIcons.wrench),
-        ]),
-        actions: [
-          lumiCancelBtn(context),
-          lumiActionBtn(
-             'Save', () => Navigator.pop(context, true)),
-        ]);
-    if (ok == true) {
-      await setCfg({
-       'latestVersionCode': int.tryParse(latestC.text.trim()) ?? 0,
-       'minVersionCode': int.tryParse(minC.text.trim()) ?? 0,
-       'updateUrl': urlC.text.trim(),
-       'updateMessage': msgC.text.trim(),
-       'maintenanceMessage': maintC.text.trim(),
-      }, 'update_settings');
-      if (context.mounted) showToast(context, 'Settings saved');
-    }
-  }
 }
 
 // ---------------------------------------------------------------------------
