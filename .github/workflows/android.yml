@@ -100,6 +100,22 @@ jobs:
                                 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
               if 'desugar_jdk_libs' not in s:
                   s += '\ndependencies { coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4") }\n'
+              # Fixed release signing (same key every build) so in-app
+              # updates install over the old version. Keystore comes
+              # from GitHub Secrets, decoded before the build step.
+              if 'lumiRelease' not in s:
+                  s = s.replace('buildTypes {', '''signingConfigs {
+                      create("lumiRelease") {
+                          storeFile = file(System.getenv("LUMI_KEYSTORE_PATH") ?: "/tmp/lumi-release.p12")
+                          storePassword = System.getenv("LUMI_KEYSTORE_PASSWORD")
+                          keyAlias = System.getenv("LUMI_KEY_ALIAS") ?: "lumi"
+                          keyPassword = System.getenv("LUMI_KEY_PASSWORD") ?: System.getenv("LUMI_KEYSTORE_PASSWORD")
+                          storeType = "PKCS12"
+                      }
+                  }
+                  buildTypes {''', 1)
+                  s = s.replace('signingConfig = signingConfigs.getByName("debug")',
+                                'signingConfig = signingConfigs.getByName("lumiRelease")')
               return s
 
           def patch_app_groovy(s):
@@ -419,7 +435,23 @@ jobs:
             echo 'No compileSdk 31 left in flutter_webrtc'
           fi
 
+      - name: Decode release keystore (fixed signing key)
+        env:
+          LUMI_KEYSTORE_BASE64: ${{ secrets.LUMI_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$LUMI_KEYSTORE_BASE64" ]; then
+            echo 'ERROR: LUMI_KEYSTORE_BASE64 secret missing - add signing secrets in repo Settings > Secrets'
+            exit 1
+          fi
+          echo "$LUMI_KEYSTORE_BASE64" | base64 -d > /tmp/lumi-release.p12
+          ls -la /tmp/lumi-release.p12
+
       - name: Build release APK
+        env:
+          LUMI_KEYSTORE_PATH: /tmp/lumi-release.p12
+          LUMI_KEYSTORE_PASSWORD: ${{ secrets.LUMI_KEYSTORE_PASSWORD }}
+          LUMI_KEY_ALIAS: lumi
+          LUMI_KEY_PASSWORD: ${{ secrets.LUMI_KEYSTORE_PASSWORD }}
         run: |
           flutter build apk --release || {
             echo 'First build attempt failed - cleaning and retrying once'
