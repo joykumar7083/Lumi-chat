@@ -13,6 +13,10 @@ part of 'main.dart';
 const List<Map<String, dynamic>> _iceServers = [
   {'urls': 'stun:stun.l.google.com:19302'},
   {'urls': 'stun:stun1.l.google.com:19302'},
+  {'urls': 'stun:stun2.l.google.com:19302'},
+  {'urls': 'stun:stun3.l.google.com:19302'},
+  {'urls': 'stun:stun4.l.google.com:19302'},
+  {'urls': 'stun:stun.cloudflare.com:3478'},
   {
    'urls': 'turn:openrelay.metered.ca:80',
    'username': 'openrelayproject',
@@ -524,6 +528,10 @@ class CallPage extends StatefulWidget {
 class _CallPageState extends State<CallPage> {
   RTCPeerConnection? _pc;
   MediaStream? _localStream;
+  // Keeps the remote audio stream attached/alive for playout even
+  // though no video is shown (audio-only call).
+  final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
+  bool _remoteRendererReady = false;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _callSub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _candSub;
   Timer? _ticker;
@@ -557,8 +565,25 @@ class _CallPageState extends State<CallPage> {
     try {
       // getUserMedia triggers the Android mic permission prompt
       // (RECORD_AUDIO is in the manifest via the workflow patch).
-      _localStream = await navigator.mediaDevices
-         .getUserMedia({'audio': true, 'video': false});
+      _localStream = await navigator.mediaDevices.getUserMedia({
+        'audio': {
+          'echoCancellation': true,
+          'noiseSuppression': true,
+          'autoGainControl': true,
+        },
+        'video': false,
+      });
+      // Apply the saved mute default to the actual mic track.
+      for (final track in _localStream!.getAudioTracks()) {
+        track.enabled = !_muted;
+      }
+      await _remoteRenderer.initialize();
+      _remoteRendererReady = true;
+      // Apply the saved speaker default up front; re-applied again
+      // when ICE connects because Android resets audio routing then.
+      try {
+        await Helper.setSpeakerphoneOn(_speaker);
+      } catch (_) {}
     } catch (_) {
       if (mounted) {
         showToast(context,
@@ -584,6 +609,27 @@ class _CallPageState extends State<CallPage> {
          'sdpMLineIndex': candidate.sdpMLineIndex,
         }).catchError((_) => _callRef);
       };
+      // Remote audio: attach the stream and make sure its tracks are
+      // enabled, otherwise the call connects but stays silent.
+      _pc!.onTrack = (event) {
+        if (event.streams.isNotEmpty && _remoteRendererReady) {
+          _remoteRenderer.srcObject = event.streams.first;
+        }
+        event.track.enabled = true;
+        for (final stream in event.streams) {
+          for (final track in stream.getAudioTracks()) {
+            track.enabled = true;
+          }
+        }
+        // Android can reset routing when remote audio starts.
+        _applySpeaker();
+      };
+      _pc!.onAddStream = (stream) {
+        if (_remoteRendererReady) _remoteRenderer.srcObject = stream;
+        for (final track in stream.getAudioTracks()) {
+          track.enabled = true;
+        }
+      };
       _pc!.onConnectionState = (state) {
         if (!mounted || _finished) return;
         if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
@@ -593,6 +639,20 @@ class _CallPageState extends State<CallPage> {
             state ==
                 RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
           setState(() => _status = 'Reconnecting...');
+        }
+      };
+      // Only call it Connected when media can actually flow.
+      _pc!.onIceConnectionState = (state) {
+        if (!mounted || _finished) return;
+        if (state ==
+                RTCIceConnectionState.RTCIceConnectionStateConnected ||
+            state ==
+                RTCIceConnectionState.RTCIceConnectionStateCompleted) {
+          _onConnected();
+        } else if (state ==
+                RTCIceConnectionState.RTCIceConnectionStateDisconnected ||
+            state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
+          if (_connected) setState(() => _status = 'Reconnecting...');
         }
       };
 
@@ -638,7 +698,10 @@ class _CallPageState extends State<CallPage> {
           } catch (_) {}
         }
         if (status == 'accepted') {
-          _onConnected();
+          // Answered, but voice only flows once ICE connects.
+          if (!_connected && mounted) {
+            setState(() => _status = 'Connecting...');
+          }
         } else if (status == 'rejected') {
           await _finish(
               status: null,
@@ -659,7 +722,10 @@ logText: 'ended',
       }, onError: (_) {});
 
       if (widget.isCaller) {
-        final offer = await _pc!.createOffer();
+        final offer = await _pc!.createOffer({
+          'offerToReceiveAudio': true,
+          'offerToReceiveVideo': false,
+        });
         await _pc!.setLocalDescription(offer);
         await _callRef.update({
          'offer': {'sdp': offer.sdp, 'type': offer.type},
@@ -691,13 +757,25 @@ logText: 'ended',
             (offer['type'] ?? 'offer').toString()));
         _remoteSet = true;
         await _flushCandidates();
-        final answer = await _pc!.createAnswer();
+        final answer = await _pc!.createAnswer({
+          'offerToReceiveAudio': true,
+          'offerToReceiveVideo': false,
+        });
         await _pc!.setLocalDescription(answer);
         await _callRef.update({
          'answer': {'sdp': answer.sdp, 'type': answer.type},
          'status': 'accepted',
         });
-        _onConnected();
+        if (mounted) setState(() => _status = 'Connecting...');
+        // If media never connects, do not sit in a silent call.
+        _ringTimeout = Timer(const Duration(seconds: 45), () async {
+          if (_finished || _connected) return;
+          await _finish(
+              status: 'ended',
+              logText: 'ended',
+              pop: true,
+              toast: 'Could not connect. Check internet and try again.');
+        });
       }
     } catch (_) {
       if (mounted) {
@@ -716,10 +794,21 @@ logText: 'ended',
     _pendingCandidates.clear();
   }
 
+  Future<void> _applySpeaker() async {
+    try {
+      await Helper.setSpeakerphoneOn(_speaker);
+    } catch (_) {}
+  }
+
   void _onConnected() {
     stopRingback();
     if (_connected || _finished) return;
     _ringTimeout?.cancel();
+    // Re-apply audio routing/mute now that media is flowing.
+    _applySpeaker();
+    for (final track in _localStream?.getAudioTracks() ?? []) {
+      track.enabled = !_muted;
+    }
     if (mounted) {
       setState(() {
         _connected = true;
@@ -784,6 +873,13 @@ logText: 'ended',
     try {
       await _pc?.close();
       await _pc?.dispose();
+    } catch (_) {}
+    try {
+      if (_remoteRendererReady) {
+        _remoteRenderer.srcObject = null;
+        await _remoteRenderer.dispose();
+        _remoteRendererReady = false;
+      }
     } catch (_) {}
     try {
       await Helper.setSpeakerphoneOn(false);
