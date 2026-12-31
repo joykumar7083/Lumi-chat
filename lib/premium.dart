@@ -50,7 +50,7 @@ Future<T> runWithUploadProgress<T>(
                     height: 44,
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(
-                          colors: [purple, Color(0xFFEC4899)]),
+                          colors: [purple, purple2]),
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: const Icon(CupertinoIcons.cloud_upload_fill,
@@ -59,7 +59,7 @@ Future<T> runWithUploadProgress<T>(
                   const SizedBox(width: 12),
                   Expanded(
                     child: Text(label,
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: textMain,
                             fontSize: 16,
                             fontWeight: FontWeight.w800)),
@@ -86,7 +86,7 @@ Future<T> runWithUploadProgress<T>(
                     v >= 1
                         ? 'Processing...'
                         : 'Uploading... keep the app open',
-                    style: const TextStyle(color: textDim, fontSize: 12.5)),
+                    style: TextStyle(color: textDim, fontSize: 12.5)),
               ],
             ),
           ),
@@ -118,7 +118,7 @@ class _ShimmerBoxState extends State<ShimmerBox>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 1200))
-    ..repeat();
+   ..repeat();
   @override
   void dispose() {
     _c.dispose();
@@ -137,7 +137,7 @@ class _ShimmerBoxState extends State<ShimmerBox>
           gradient: LinearGradient(
             begin: Alignment(-1 - _c.value * 2, 0),
             end: Alignment(1 - _c.value * 2, 0),
-            colors: const [card, card2, card],
+            colors: [card, card2, card],
           ),
         ),
       ),
@@ -160,7 +160,7 @@ void showProfileShareCard(BuildContext context, AppUser me) {
             gradient: const LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [purple2, Color(0xFFEC4899), Color(0xFFF5C542)],
+              colors: [purple, purple2],
             ),
             borderRadius: BorderRadius.circular(24),
           ),

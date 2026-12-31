@@ -69,10 +69,10 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
+          icon: Icon(CupertinoIcons.back, color: textMain),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('New group',
+        title: Text('New group',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w700)),
       ),
       body: Column(children: [
@@ -80,7 +80,7 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
           padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
           child: TextField(
             controller: nameC,
-            style: const TextStyle(color: textMain),
+            style: TextStyle(color: textMain),
             decoration: inputDeco('Group name', CupertinoIcons.person_3_fill),
           ),
         ),
@@ -122,7 +122,7 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
                         leading: Avatar(user: u, size: 50),
                         title: NameWithBadge(user: u, fontSize: 16),
                         subtitle: Text('@${u.username}',
-                            style: const TextStyle(color: textDim)),
+                            style: TextStyle(color: textDim)),
                         trailing: Icon(
                             sel
                                 ? CupertinoIcons.checkmark_circle_fill
@@ -364,7 +364,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
             backgroundColor: card,
             elevation: 0,
             leading: IconButton(
-              icon: const Icon(CupertinoIcons.back, color: textMain),
+              icon: Icon(CupertinoIcons.back, color: textMain),
               onPressed: () => Navigator.pop(context),
             ),
             titleSpacing: 0,
@@ -389,12 +389,12 @@ class _GroupChatPageState extends State<GroupChatPage> {
                         Text((g['name'] ?? 'Group').toString(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: textMain,
                                 fontSize: 16,
                                 fontWeight: FontWeight.w700)),
                         Text('${members.length} members',
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: textDim, fontSize: 12)),
                       ]),
                 ),
@@ -402,7 +402,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
             ),
             actions: [
               PopupMenuButton<String>(
-                icon: const Icon(Icons.more_vert, color: textMain),
+                icon: Icon(Icons.more_vert, color: textMain),
                 color: card2,
                 onSelected: (v) async {
                   final admins =
@@ -444,7 +444,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
                               title: Text(
                                   sec == 0 ? 'Off' : '1 message / ${sec}s',
                                   style:
-                                      const TextStyle(color: textMain)),
+                                      TextStyle(color: textMain)),
                               onTap: () => Navigator.pop(context, sec),
                             ),
                             ]));
@@ -481,7 +481,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
                     }
                   }
                 },
-                itemBuilder: (_) => const [
+                itemBuilder: (_) => [
                   PopupMenuItem(
                       value: 'poll',
                       child: Text('Create poll ',
@@ -501,7 +501,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
                 ],
               ),
               IconButton(
-                icon: const Icon(CupertinoIcons.info_circle, color: textMain),
+                icon: Icon(CupertinoIcons.info_circle, color: textMain),
                 onPressed: () => Navigator.push(
                   context,
                   MaterialPageRoute(
@@ -524,7 +524,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
                   const SizedBox(width: 9),
                   Expanded(
                       child: Text(g['announcement'].toString(),
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: textMain,
                               fontSize: 13,
                               fontWeight: FontWeight.w600))),
@@ -535,7 +535,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
                 width: double.infinity,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                color: const Color(0xFF1C2340),
+                color: card2,
                 child: Row(children: [
                   Icon(CupertinoIcons.pin_fill,
                       color: accentColors.$1, size: 17),
@@ -544,7 +544,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
                       child: Text('Pinned: ${g['pinnedText']}',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: textMain,
                               fontSize: 13,
                               fontWeight: FontWeight.w600))),
@@ -737,11 +737,11 @@ class _GroupChatPageState extends State<GroupChatPage> {
                                   : 'Attachment',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: textDim)),
+                              style: TextStyle(color: textDim)),
                         ]),
                   ),
                   IconButton(
-                    icon: const Icon(CupertinoIcons.xmark,
+                    icon: Icon(CupertinoIcons.xmark,
                         color: textDim, size: 18),
                     onPressed: () => setState(() {
                       replyData = null;
@@ -786,12 +786,12 @@ class _GroupChatPageState extends State<GroupChatPage> {
                       onSubmitted: prefBool('enterToSend', def: false)
                           ? (_) => _send()
                           : null,
-                      style: const TextStyle(color: textMain),
+                      style: TextStyle(color: textMain),
                       minLines: 1,
                       maxLines: 4,
                       decoration: InputDecoration(
                         hintText: 'Type a message...',
-                        hintStyle: const TextStyle(color: textDim),
+                        hintStyle: TextStyle(color: textDim),
                         filled: true,
                         fillColor: card,
                         contentPadding: const EdgeInsets.symmetric(
@@ -886,7 +886,7 @@ class GroupInfoPage extends StatelessWidget {
           borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Padding(
+          Padding(
             padding: EdgeInsets.all(20),
             child: Text('Add member',
                 style: TextStyle(
@@ -899,7 +899,7 @@ class GroupInfoPage extends StatelessWidget {
               leading: Avatar(user: u, size: 48),
               title: NameWithBadge(user: u, fontSize: 16),
               subtitle: Text('@${u.username}',
-                  style: const TextStyle(color: textDim)),
+                  style: TextStyle(color: textDim)),
               trailing: const Icon(CupertinoIcons.plus_circle_fill,
                   color: purple),
               onTap: () async {
@@ -925,10 +925,10 @@ class GroupInfoPage extends StatelessWidget {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
+          icon: Icon(CupertinoIcons.back, color: textMain),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('Group info',
+        title: Text('Group info',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w700)),
       ),
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
@@ -979,7 +979,7 @@ class GroupInfoPage extends StatelessWidget {
                   const SizedBox(height: 14),
                   Center(
                     child: Text((g['name'] ?? 'Group').toString(),
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: textMain,
                             fontSize: 23,
                             fontWeight: FontWeight.w800)),
@@ -987,7 +987,7 @@ class GroupInfoPage extends StatelessWidget {
                   const SizedBox(height: 4),
                   Center(
                       child: Text('${members.length} members',
-                          style: const TextStyle(color: textDim))),
+                          style: TextStyle(color: textDim))),
                   const SizedBox(height: 22),
                   if (iAmAdmin)...[
                     GradientButton(
@@ -1002,7 +1002,7 @@ class GroupInfoPage extends StatelessWidget {
                         decoration: BoxDecoration(
                             color: card,
                             borderRadius: BorderRadius.circular(18)),
-                        child: const Text('Change group photo',
+                        child: Text('Change group photo',
                             style: TextStyle(
                                 color: textMain,
                                 fontWeight: FontWeight.w700)),
@@ -1018,7 +1018,7 @@ class GroupInfoPage extends StatelessWidget {
                         decoration: BoxDecoration(
                             color: card,
                             borderRadius: BorderRadius.circular(18)),
-                        child: const Text('Rename group',
+                        child: Text('Rename group',
                             style: TextStyle(
                                 color: textMain,
                                 fontWeight: FontWeight.w700)),
@@ -1026,7 +1026,7 @@ class GroupInfoPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 20),
                   ],
-                  const Text('Members',
+                  Text('Members',
                       style: TextStyle(
                           color: textMain,
                           fontSize: 18,
@@ -1040,7 +1040,7 @@ class GroupInfoPage extends StatelessWidget {
                         title: NameWithBadge(user: byId[id]!, fontSize: 16),
                         subtitle: Text(
                            '@${byId[id]!.username}${admins.contains(id) ? ' • Admin' : ''}',
-                            style: const TextStyle(color: textDim)),
+                            style: TextStyle(color: textDim)),
                         trailing: iAmAdmin && id != me.uid
                             ? IconButton(
                                 icon: const Icon(

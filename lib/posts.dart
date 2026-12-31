@@ -38,7 +38,7 @@ Future<void> createPostFlow(BuildContext context, AppUser me) async {
             24, 24, 24, MediaQuery.of(ctx).viewInsets.bottom + 24),
         child: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('New post',
+            Text('New post',
                 style: TextStyle(
                     fontSize: 21,
                     fontWeight: FontWeight.w800,
@@ -47,14 +47,14 @@ Future<void> createPostFlow(BuildContext context, AppUser me) async {
             TextField(
                 controller: captionC,
                 maxLines: 3,
-                style: const TextStyle(color: textMain),
+                style: TextStyle(color: textMain),
                 decoration: inputDeco(
                    'Write a caption... #hashtag @mention',
                     CupertinoIcons.text_quote)),
             const SizedBox(height: 12),
             TextField(
                 controller: collabC,
-                style: const TextStyle(color: textMain),
+                style: TextStyle(color: textMain),
                 decoration: inputDeco(
                    'Collab co-author username (optional)',
                     CupertinoIcons.person_2)),
@@ -63,7 +63,7 @@ Future<void> createPostFlow(BuildContext context, AppUser me) async {
               Expanded(
                 child: TextField(
                     controller: musicTitleC,
-                    style: const TextStyle(color: textMain),
+                    style: TextStyle(color: textMain),
                     decoration: inputDeco(
                        'Reel music title', CupertinoIcons.music_note_2)),
               ),
@@ -71,7 +71,7 @@ Future<void> createPostFlow(BuildContext context, AppUser me) async {
               Expanded(
                 child: TextField(
                     controller: musicUrlC,
-                    style: const TextStyle(color: textMain),
+                    style: TextStyle(color: textMain),
                     decoration:
                         inputDeco('Music link', CupertinoIcons.link)),
               ),
@@ -89,7 +89,7 @@ Future<void> createPostFlow(BuildContext context, AppUser me) async {
                       decoration: BoxDecoration(
                         gradient: filter == f
                             ? const LinearGradient(
-                                colors: [purple, Color(0xFFEC4899)])
+                                colors: [purple, purple2])
                             : null,
                         color: filter == f ? null : card2,
                         borderRadius: BorderRadius.circular(16),
@@ -126,7 +126,7 @@ Future<void> createPostFlow(BuildContext context, AppUser me) async {
                       scheduledAt == null
                           ? 'Schedule post'
                           : 'Scheduled: ${scheduledAt!.day}/${scheduledAt!.month} ${scheduledAt!.hour}:${scheduledAt!.minute.toString().padLeft(2, '0')}',
-                      style: const TextStyle(color: textMain)),
+                      style: TextStyle(color: textMain)),
                   style: OutlinedButton.styleFrom(
                       side: const BorderSide(color: purple),
                       padding: const EdgeInsets.symmetric(vertical: 14),
@@ -136,7 +136,7 @@ Future<void> createPostFlow(BuildContext context, AppUser me) async {
               ),
               if (scheduledAt != null)
                 IconButton(
-                    icon: const Icon(CupertinoIcons.xmark_circle,
+                    icon: Icon(CupertinoIcons.xmark_circle,
                         color: textDim),
                     onPressed: () => setSheet(() => scheduledAt = null)),
             ]),
@@ -328,7 +328,7 @@ class FeedPage extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(22, 18, 16, 6),
           child: Row(children: [
-            const Expanded(
+            Expanded(
               child: Text('Lumi',
                   style: TextStyle(
                       fontSize: 34,
@@ -336,13 +336,13 @@ class FeedPage extends StatelessWidget {
                       color: textMain)),
             ),
             IconButton(
-              icon: const Icon(CupertinoIcons.play_rectangle_fill,
+              icon: Icon(CupertinoIcons.play_rectangle_fill,
                   color: textMain, size: 26),
               onPressed: () => Navigator.push(context,
                   MaterialPageRoute(builder: (_) => ReelsPage(me: me))),
             ),
             IconButton(
-              icon: const Icon(CupertinoIcons.plus_app,
+              icon: Icon(CupertinoIcons.plus_app,
                   color: textMain, size: 27),
               onPressed: () => createPostFlow(context, me),
             ),
@@ -459,7 +459,7 @@ class ActiveNowRow extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: textDim, fontSize: 10.5)),
                     ),
                   ]),
@@ -538,16 +538,16 @@ class _PostCardState extends State<PostCard> {
       decoration: BoxDecoration(
           color: card,
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: const Color(0xFF232B4D))),
+          border: Border.all(color: lumiBorder)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         ListTile(
           leading: Avatar(user: owner, size: 44),
           title: NameWithBadge(user: owner, fontSize: 15.5),
           subtitle: Text(
              '@${owner.username}${d['collabStatus'] == 'accepted' && (d['collabUsername'] ?? '').toString().isNotEmpty ? ' & @${d['collabUsername']}' : ''} • ${relativeTime(d['createdAt'] as Timestamp?)}',
-              style: const TextStyle(color: textDim, fontSize: 12)),
+              style: TextStyle(color: textDim, fontSize: 12)),
           trailing: PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_horiz, color: textDim),
+                  icon: Icon(Icons.more_horiz, color: textDim),
                   color: card2,
                   onSelected: (v) async {
                     if (v == 'edit') {
@@ -596,7 +596,7 @@ class _PostCardState extends State<PostCard> {
                   },
                   itemBuilder: (_) => [
                     if (d['uid'] == me.uid)...[
-                      const PopupMenuItem(
+                      PopupMenuItem(
                           value: 'edit',
                           child: Text('Edit caption',
                               style: TextStyle(color: textMain))),
@@ -606,21 +606,21 @@ class _PostCardState extends State<PostCard> {
                               d['archived'] == true
                                   ? 'Unarchive post'
                                   : 'Archive post',
-                              style: const TextStyle(color: textMain))),
+                              style: TextStyle(color: textMain))),
                       PopupMenuItem(
                           value: 'hideLikes',
                           child: Text(
                               d['hideLikes'] == true
                                   ? 'Show like count'
                                   : 'Hide like count',
-                              style: const TextStyle(color: textMain))),
+                              style: TextStyle(color: textMain))),
                     ],
-                    const PopupMenuItem(
+                    PopupMenuItem(
                         value: 'download',
                         child: Text('Download media',
                             style: TextStyle(color: textMain))),
                     if (d['uid'] != me.uid)
-                      const PopupMenuItem(
+                      PopupMenuItem(
                           value: 'report',
                           child: Text('Report post',
                               style: TextStyle(color: textMain))),
@@ -758,7 +758,7 @@ class _PostCardState extends State<PostCard> {
               onPressed: () => _toggleLike(d),
             ),
             IconButton(
-              icon: const Icon(CupertinoIcons.chat_bubble,
+              icon: Icon(CupertinoIcons.chat_bubble,
                   color: textMain, size: 25),
               onPressed: () => Navigator.push(
                   context,
@@ -767,7 +767,7 @@ class _PostCardState extends State<PostCard> {
                           CommentsPage(me: me, postDoc: widget.doc))),
             ),
             IconButton(
-              icon: const Icon(CupertinoIcons.paperplane,
+              icon: Icon(CupertinoIcons.paperplane,
                   color: textMain, size: 24),
               onPressed: () => Navigator.push(
                   context,
@@ -827,7 +827,7 @@ class _PostCardState extends State<PostCard> {
                     d['hideLikes'] == true && d['uid'] != me.uid
                         ? 'Liked by others'
                         : '${likes.length} likes',
-                    style: const TextStyle(
+                    style: TextStyle(
                         color: textMain, fontWeight: FontWeight.w800)),
                 if ((d['caption'] ?? '').toString().isNotEmpty)...[
                   const SizedBox(height: 4),
@@ -843,7 +843,7 @@ class _PostCardState extends State<PostCard> {
                               CommentsPage(me: me, postDoc: widget.doc))),
                   child: Text(
                      'View all ${(d['commentsCount'] as num?)?.toInt() ?? 0} comments',
-                      style: const TextStyle(color: textDim, fontSize: 13)),
+                      style: TextStyle(color: textDim, fontSize: 13)),
                 ),
               ]),
         ),
@@ -1012,11 +1012,11 @@ class _CommentsPageState extends State<CommentsPage> {
             (d['text'] ?? '').toString()),
         subtitle: Row(children: [
           Text(relativeTime(d['createdAt'] as Timestamp?),
-              style: const TextStyle(color: textDim, fontSize: 11.5)),
+              style: TextStyle(color: textDim, fontSize: 11.5)),
           const SizedBox(width: 14),
           GestureDetector(
             onTap: () => setState(() => replyTo = doc),
-            child: const Text('Reply',
+            child: Text('Reply',
                 style: TextStyle(
                     color: textDim,
                     fontSize: 12,
@@ -1025,7 +1025,7 @@ class _CommentsPageState extends State<CommentsPage> {
           if (likes.isNotEmpty)...[
             const SizedBox(width: 14),
             Text('${likes.length} likes',
-                style: const TextStyle(color: textDim, fontSize: 11.5)),
+                style: TextStyle(color: textDim, fontSize: 11.5)),
           ],
         ]),
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1054,7 +1054,7 @@ class _CommentsPageState extends State<CommentsPage> {
             },
           ),
           PopupMenuButton<String>(
-            icon: const Icon(Icons.more_horiz, color: textDim, size: 19),
+            icon: Icon(Icons.more_horiz, color: textDim, size: 19),
             color: card2,
             onSelected: (v) async {
               if (v == 'delete') {
@@ -1073,7 +1073,7 @@ class _CommentsPageState extends State<CommentsPage> {
             },
             itemBuilder: (_) => [
               if (d['uid'] != widget.me.uid)
-                const PopupMenuItem(
+                PopupMenuItem(
                     value: 'report',
                     child: Text('Report comment',
                         style: TextStyle(color: textMain))),
@@ -1172,10 +1172,10 @@ class _CommentsPageState extends State<CommentsPage> {
                  'Replying to @${replyTo!.data()['username'] ?? ''}: ${(replyTo!.data()['text'] ?? '').toString()}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: textDim, fontSize: 13)),
+                  style: TextStyle(color: textDim, fontSize: 13)),
             ),
             IconButton(
-              icon: const Icon(CupertinoIcons.xmark,
+              icon: Icon(CupertinoIcons.xmark,
                   color: textDim, size: 17),
               onPressed: () => setState(() => replyTo = null),
             ),
@@ -1191,12 +1191,12 @@ class _CommentsPageState extends State<CommentsPage> {
             Expanded(
               child: TextField(
                 controller: textC,
-                style: const TextStyle(color: textMain),
+                style: TextStyle(color: textMain),
                 decoration: InputDecoration(
                   hintText: replyTo != null
                       ? 'Add a reply...'
                       : 'Add a comment...',
-                  hintStyle: const TextStyle(color: textDim),
+                  hintStyle: TextStyle(color: textDim),
                   filled: true,
                   fillColor: card,
                   contentPadding: const EdgeInsets.symmetric(
@@ -1228,10 +1228,10 @@ class _CommentsPageState extends State<CommentsPage> {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
+          icon: Icon(CupertinoIcons.back, color: textMain),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('Comments',
+        title: Text('Comments',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w700)),
       ),
       body: _body(),
@@ -1259,7 +1259,7 @@ class _ExplorePageState extends State<ExplorePage> {
           padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
           child: TextField(
             onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
-            style: const TextStyle(color: textMain),
+            style: TextStyle(color: textMain),
             decoration:
                 inputDeco('Search people or #hashtag', CupertinoIcons.search),
           ),
@@ -1292,7 +1292,7 @@ class _ExplorePageState extends State<ExplorePage> {
                         leading: Avatar(user: users[i], size: 52),
                         title: NameWithBadge(user: users[i], fontSize: 16),
                         subtitle: Text('@${users[i].username}',
-                            style: const TextStyle(color: textDim)),
+                            style: TextStyle(color: textDim)),
                         trailing: IconButton(
                           icon: const Icon(CupertinoIcons.chat_bubble_2,
                               color: purple),
@@ -1345,7 +1345,7 @@ class SuggestedUsers extends StatelessWidget {
         return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Padding(
+              Padding(
                 padding: EdgeInsets.fromLTRB(20, 2, 20, 8),
                 child: Text('Suggested for you',
                     style: TextStyle(
@@ -1374,7 +1374,7 @@ class SuggestedUsers extends StatelessWidget {
                             color: card,
                             borderRadius: BorderRadius.circular(20),
                             border:
-                                Border.all(color: const Color(0xFF232B4D)),
+                                Border.all(color: lumiBorder),
                           ),
                           child: Column(children: [
                             Avatar(user: u, size: 46),
@@ -1382,7 +1382,7 @@ class SuggestedUsers extends StatelessWidget {
                             Text(u.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                     color: textMain,
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w700)),
@@ -1536,13 +1536,13 @@ class PostGrid extends StatelessWidget {
                         color: card2,
                         child: const Icon(
                             CupertinoIcons.play_rectangle_fill,
-                            color: Colors.white70,
+                            color: purple,
                             size: 34))
                     : Image.network((d['mediaUrl'] ?? '').toString(),
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => Container(
                             color: card2,
-                            child: const Icon(CupertinoIcons.photo,
+                            child: Icon(CupertinoIcons.photo,
                                 color: textDim))),
                 if (isVideo)
                   const Positioned(
@@ -1583,10 +1583,10 @@ class PostDetailPage extends StatelessWidget {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
+          icon: Icon(CupertinoIcons.back, color: textMain),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('Post',
+        title: Text('Post',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w700)),
       ),
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
@@ -1821,10 +1821,10 @@ class SavedPostsPage extends StatelessWidget {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
+          icon: Icon(CupertinoIcons.back, color: textMain),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('Saved',
+        title: Text('Saved',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w700)),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -1932,7 +1932,7 @@ class HighlightsRow extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 5),
-                      const Text('Highlight',
+                      Text('Highlight',
                           style: TextStyle(color: textDim, fontSize: 11)),
                     ]),
                   ),
@@ -1987,10 +1987,10 @@ class _PostCountStatState extends State<PostCountStat> {
   Widget build(BuildContext context) {
     Widget col(String value) => Column(children: [
           Text(value,
-              style: const TextStyle(
+              style: TextStyle(
                   color: textMain, fontSize: 20, fontWeight: FontWeight.w800)),
           const SizedBox(height: 2),
-          const Text('Posts',
+          Text('Posts',
               style: TextStyle(color: textDim, fontSize: 12.5)),
         ]);
     if (widget.overrideCount >= 0) {
@@ -2046,7 +2046,7 @@ class MutualFriendsLabel extends StatelessWidget {
             child: Text(
                '${mutual.length} mutual friend${mutual.length == 1 ? '' : 's'}',
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: textDim, fontSize: 13)),
+                style: TextStyle(color: textDim, fontSize: 13)),
           );
         },
       ),

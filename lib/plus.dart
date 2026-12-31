@@ -469,13 +469,13 @@ Future<void> changePasswordFlow(BuildContext context, AppUser me) async {
         TextField(
             controller: curC,
             obscureText: true,
-            style: const TextStyle(color: textMain),
+            style: TextStyle(color: textMain),
             decoration: inputDeco('Current password', CupertinoIcons.lock)),
         const SizedBox(height: 12),
         TextField(
             controller: newC,
             obscureText: true,
-            style: const TextStyle(color: textMain),
+            style: TextStyle(color: textMain),
             decoration:
                 inputDeco('New password', CupertinoIcons.lock_shield_fill)),
       ]),
@@ -559,9 +559,9 @@ class _MailPageState extends State<MailPage> {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-            icon: const Icon(CupertinoIcons.back, color: textMain),
+            icon: Icon(CupertinoIcons.back, color: textMain),
             onPressed: () => Navigator.pop(context)),
-        title: const Text('Mail',
+        title: Text('Mail',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w900)),
         actions: [
           IconButton(
@@ -577,7 +577,7 @@ class _MailPageState extends State<MailPage> {
           padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
           child: TextField(
             onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
-            style: const TextStyle(color: textMain),
+            style: TextStyle(color: textMain),
             decoration:
                 inputDeco('Search mail', CupertinoIcons.search),
           ),
@@ -729,7 +729,7 @@ class _MailPageState extends State<MailPage> {
                                   Text(
                                       timeLabel(
                                           m['createdAt'] as Timestamp?),
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                           color: textDim, fontSize: 11.5)),
                                 ]),
                                 Text((m['subject'] ?? '').toString(),
@@ -743,7 +743,7 @@ class _MailPageState extends State<MailPage> {
                                 Text((m['body'] ?? '').toString(),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                         color: textDim, fontSize: 12.5)),
                               ]),
                         ),
@@ -816,9 +816,9 @@ class MailDetailPage extends StatelessWidget {
             backgroundColor: bg,
             elevation: 0,
             leading: IconButton(
-                icon: const Icon(CupertinoIcons.back, color: textMain),
+                icon: Icon(CupertinoIcons.back, color: textMain),
                 onPressed: () => Navigator.pop(context)),
-            title: const Text('Mail',
+            title: Text('Mail',
                 style:
                     TextStyle(color: textMain, fontWeight: FontWeight.w900)),
             actions: [
@@ -856,7 +856,7 @@ class MailDetailPage extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 30),
             children: [
               Text((m['subject'] ?? '').toString(),
-                  style: const TextStyle(
+                  style: TextStyle(
                       color: textMain,
                       fontSize: 23,
                       fontWeight: FontWeight.w900)),
@@ -870,12 +870,12 @@ class MailDetailPage extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text((m['fromName'] ?? '').toString(),
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: textMain,
                                 fontWeight: FontWeight.w800)),
                         Text(
                             'To ${m['toName'] ?? ''} - ${timeLabel(m['createdAt'] as Timestamp?)}',
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: textDim, fontSize: 12.5)),
                       ]),
                 ),
@@ -883,7 +883,7 @@ class MailDetailPage extends StatelessWidget {
               const SizedBox(height: 20),
               GlowCard(
                 child: SelectableText((m['body'] ?? '').toString(),
-                    style: const TextStyle(
+                    style: TextStyle(
                         color: textMain, height: 1.6, fontSize: 15.5)),
               ),
               if ((m['attachmentUrl'] ?? '').toString().isNotEmpty) ...[
@@ -898,7 +898,7 @@ class MailDetailPage extends StatelessWidget {
                     borderRadius: BorderRadius.circular(20),
                     child: Image.network(m['attachmentUrl'].toString(),
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const Icon(
+                        errorBuilder: (_, __, ___) => Icon(
                             CupertinoIcons.photo,
                             color: textDim,
                             size: 48)),
@@ -949,8 +949,8 @@ class MailDetailPage extends StatelessWidget {
                           color: card,
                           borderRadius: BorderRadius.circular(18),
                           border:
-                              Border.all(color: const Color(0xFF232B4D))),
-                      child: const Text('Forward',
+                              Border.all(color: lumiBorder)),
+                      child: Text('Forward',
                           style: TextStyle(
                               color: textMain, fontWeight: FontWeight.w700)),
                     ),
@@ -1070,9 +1070,9 @@ class _ComposeMailPageState extends State<ComposeMailPage> {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-            icon: const Icon(CupertinoIcons.back, color: textMain),
+            icon: Icon(CupertinoIcons.back, color: textMain),
             onPressed: () => Navigator.pop(context)),
-        title: const Text('Compose mail',
+        title: Text('Compose mail',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w900)),
         actions: [
           IconButton(
@@ -1100,13 +1100,13 @@ class _ComposeMailPageState extends State<ComposeMailPage> {
           const SizedBox(height: 14),
           TextField(
               controller: subjectC,
-              style: const TextStyle(color: textMain),
+              style: TextStyle(color: textMain),
               decoration: inputDeco('Subject', CupertinoIcons.text_bubble)),
           const SizedBox(height: 14),
           TextField(
               controller: bodyC,
               maxLines: 12,
-              style: const TextStyle(color: textMain, height: 1.5),
+              style: TextStyle(color: textMain, height: 1.5),
               decoration: inputDeco('Write your mail...', CupertinoIcons.mail)),
           const SizedBox(height: 14),
           if (attachmentUrl.isNotEmpty)
@@ -1156,9 +1156,9 @@ class PickUserPage extends StatelessWidget {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-            icon: const Icon(CupertinoIcons.back, color: textMain),
+            icon: Icon(CupertinoIcons.back, color: textMain),
             onPressed: () => Navigator.pop(context)),
-        title: const Text('Choose recipient',
+        title: Text('Choose recipient',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w900)),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -1176,7 +1176,7 @@ class PickUserPage extends StatelessWidget {
               leading: Avatar(user: users[i], size: 48),
               title: NameWithBadge(user: users[i], fontSize: 16),
               subtitle: Text('@${users[i].username}',
-                  style: const TextStyle(color: textDim)),
+                  style: TextStyle(color: textDim)),
               onTap: () => Navigator.pop(context, users[i]),
             ),
           );
@@ -1202,7 +1202,7 @@ class MailUnreadBadge extends StatelessWidget {
                     .contains(me.uid))
             .length;
         if (n == 0) {
-          return const Icon(CupertinoIcons.chevron_right,
+          return Icon(CupertinoIcons.chevron_right,
               color: textDim, size: 17);
         }
         return Container(
@@ -1450,9 +1450,9 @@ class _LumiToolsPageState extends State<LumiToolsPage> {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-            icon: const Icon(CupertinoIcons.back, color: textMain),
+            icon: Icon(CupertinoIcons.back, color: textMain),
             onPressed: () => Navigator.pop(context)),
-        title: const Text('Tools',
+        title: Text('Tools',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w900)),
       ),
       body: ListView(
@@ -1532,7 +1532,7 @@ class _LumiToolsPageState extends State<LumiToolsPage> {
             const SizedBox(height: 18),
             GlowCard(
               child: SelectableText(result,
-                  style: const TextStyle(color: textMain, height: 1.6)),
+                  style: TextStyle(color: textMain, height: 1.6)),
             ),
           ],
         ],
@@ -1679,7 +1679,7 @@ class AccountNotFoundPage extends StatelessWidget {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-            icon: const Icon(CupertinoIcons.back, color: textMain),
+            icon: Icon(CupertinoIcons.back, color: textMain),
             onPressed: () => Navigator.pop(context)),
       ),
       body: const EmptyState(
@@ -1723,9 +1723,9 @@ class _MyActivityPageState extends State<MyActivityPage> {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-            icon: const Icon(CupertinoIcons.back, color: textMain),
+            icon: Icon(CupertinoIcons.back, color: textMain),
             onPressed: () => Navigator.pop(context)),
-        title: const Text('My activity',
+        title: Text('My activity',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w900)),
       ),
       body: GridView.count(

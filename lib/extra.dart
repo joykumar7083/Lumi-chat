@@ -20,7 +20,7 @@ Widget captionRich(BuildContext context, AppUser me, String username,
   final spans = <TextSpan>[
     TextSpan(
         text: '$username ',
-        style: const TextStyle(
+        style: TextStyle(
             color: textMain, fontWeight: FontWeight.w800, fontSize: 14)),
   ];
   final re = RegExp(r'([#@][A-Za-z0-9_]+)');
@@ -29,7 +29,7 @@ Widget captionRich(BuildContext context, AppUser me, String username,
     if (m.start > last) {
       spans.add(TextSpan(
           text: caption.substring(last, m.start),
-          style: const TextStyle(color: textMain, fontSize: 14, height: 1.35)));
+          style: TextStyle(color: textMain, fontSize: 14, height: 1.35)));
     }
     final token = m.group(0)!;
     spans.add(TextSpan(
@@ -70,7 +70,7 @@ Widget captionRich(BuildContext context, AppUser me, String username,
   if (last < caption.length) {
     spans.add(TextSpan(
         text: caption.substring(last),
-        style: const TextStyle(color: textMain, fontSize: 14, height: 1.35)));
+        style: TextStyle(color: textMain, fontSize: 14, height: 1.35)));
   }
   return RichText(text: TextSpan(children: spans));
 }
@@ -86,11 +86,11 @@ class HashtagPage extends StatelessWidget {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
+          icon: Icon(CupertinoIcons.back, color: textMain),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text('#$tag',
-            style: const TextStyle(
+            style: TextStyle(
                 color: textMain, fontWeight: FontWeight.w800)),
       ),
       body: PostGrid(me: me, hashtag: tag),
@@ -151,7 +151,7 @@ Widget filteredImage(String url, String filter,
       fit: fit,
       width: double.infinity,
       height: double.infinity,
-      errorBuilder: (_, __, ___) => const Center(
+      errorBuilder: (_, __, ___) => Center(
           child: Icon(CupertinoIcons.photo, color: textDim, size: 56)));
   final m = filterMatrix(filter);
   if (m == null) return img;
@@ -176,7 +176,7 @@ Future<void> reportContent(BuildContext context, AppUser me,
         borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
     builder: (ctx) => SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Padding(
+        Padding(
           padding: EdgeInsets.all(20),
           child: Text('Report',
               style: TextStyle(
@@ -185,7 +185,7 @@ Future<void> reportContent(BuildContext context, AppUser me,
         for (final r in reasons)
           ListTile(
             leading: const Icon(CupertinoIcons.flag_fill, color: purple),
-            title: Text(r, style: const TextStyle(color: textMain)),
+            title: Text(r, style: TextStyle(color: textMain)),
             onTap: () => Navigator.pop(ctx, r),
           ),
         const SizedBox(height: 12),
@@ -244,7 +244,7 @@ class AdminReportsSection extends StatelessWidget {
         if (docs.isEmpty) return const SizedBox.shrink();
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Reports (${docs.length})',
-              style: const TextStyle(
+              style: TextStyle(
                   color: textMain, fontSize: 18, fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),
           for (final d in docs)
@@ -254,24 +254,24 @@ class AdminReportsSection extends StatelessWidget {
               decoration: BoxDecoration(
                   color: card,
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: const Color(0xFF232B4D))),
+                  border: Border.all(color: lumiBorder)),
               child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                        '${d.data()['type']} • ${d.data()['reason']}',
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: textMain, fontWeight: FontWeight.w800)),
                     const SizedBox(height: 4),
                     Text(
                        'Reported by ${d.data()['reporterName']} • ${relativeTime(d.data()['createdAt'] as Timestamp?)}',
-                        style: const TextStyle(color: textDim, fontSize: 12)),
+                        style: TextStyle(color: textDim, fontSize: 12)),
                     if ((d.data()['preview'] ?? '').toString().isNotEmpty)...[
                       const SizedBox(height: 6),
                       Text(d.data()['preview'].toString(),
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: textDim, height: 1.4)),
+                          style: TextStyle(color: textDim, height: 1.4)),
                     ],
                     const SizedBox(height: 12),
                     Wrap(spacing: 8, runSpacing: 8, children: [
@@ -375,7 +375,7 @@ class AdminVerifiedSection extends StatelessWidget {
         if (docs.isEmpty) return const SizedBox.shrink();
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Verified requests (${docs.length})',
-              style: const TextStyle(
+              style: TextStyle(
                   color: textMain, fontSize: 18, fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),
           for (final d in docs)
@@ -402,10 +402,10 @@ class AdminVerifiedSection extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text((d.data()['name'] ?? '').toString(),
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: textMain, fontWeight: FontWeight.w700)),
                         Text('@${d.data()['username']}',
-                            style: const TextStyle(color: textDim)),
+                            style: TextStyle(color: textDim)),
                       ]),
                 ),
                 _smallBtn('Approve ', const Color(0xFF38BDF8), () async {
@@ -468,7 +468,7 @@ class FollowRequestsSection extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(22, 20, 22, 8),
             child: Row(children: [
               Text('Follow requests (${docs.length})',
-                  style: const TextStyle(
+                  style: TextStyle(
                       color: textMain,
                       fontSize: 18,
                       fontWeight: FontWeight.w800)),
@@ -488,7 +488,7 @@ class FollowRequestsSection extends StatelessWidget {
                   leading: Avatar(user: u, size: 50),
                   title: NameWithBadge(user: u, fontSize: 16),
                   subtitle: Text('@${u.username} wants to follow you',
-                      style: const TextStyle(color: textDim)),
+                      style: TextStyle(color: textDim)),
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                     _smallBtn('Confirm', purple, () async {
                       await acceptFollowRequest(me, u);
@@ -529,7 +529,7 @@ void showQrProfile(BuildContext context, AppUser user) {
           const SizedBox(height: 12),
           NameWithBadge(user: user, fontSize: 19),
           Text('@${user.username}',
-              style: const TextStyle(color: textDim)),
+              style: TextStyle(color: textDim)),
           const SizedBox(height: 20),
           Container(
             padding: const EdgeInsets.all(16),
@@ -542,7 +542,7 @@ void showQrProfile(BuildContext context, AppUser user) {
             ),
           ),
           const SizedBox(height: 16),
-          const Text('Scan to find this profile on Lumi Chat',
+          Text('Scan to find this profile on Lumi Chat',
               style: TextStyle(color: textDim)),
           const SizedBox(height: 16),
           GradientButton(
@@ -647,7 +647,7 @@ class _SwitchAccountPageState extends State<SwitchAccountPage> {
         builder: (context, snap) {
           final accounts = snap.data ?? [];
           return ListView(padding: const EdgeInsets.all(20), children: [
-            const Text(
+            Text(
                 'Accounts saved on this device switch instantly, '
                 'without a password. Save an account by ticking '
                 '"Save this device" when you log in.',
@@ -663,7 +663,7 @@ class _SwitchAccountPageState extends State<SwitchAccountPage> {
                 leading: Avatar(user: me, size: 46),
                 title: NameWithBadge(user: me, fontSize: 16),
                 subtitle: Text('@${me.username} - current account',
-                    style: const TextStyle(color: textDim)),
+                    style: TextStyle(color: textDim)),
                 trailing: const Icon(CupertinoIcons.checkmark_circle_fill,
                     color: Color(0xFF22C55E)),
               ),
@@ -676,7 +676,7 @@ class _SwitchAccountPageState extends State<SwitchAccountPage> {
                       color: card,
                       borderRadius: BorderRadius.circular(18),
                       border:
-                          Border.all(color: const Color(0xFF232B4D))),
+                          Border.all(color: lumiBorder)),
                   child: ListTile(
                     leading: CircleAvatar(
                       backgroundColor: card2,
@@ -689,12 +689,12 @@ class _SwitchAccountPageState extends State<SwitchAccountPage> {
                           : null,
                     ),
                     title: Text(a.name.isNotEmpty ? a.name : a.email,
-                        style: const TextStyle(color: textMain)),
+                        style: TextStyle(color: textMain)),
                     subtitle: Text(
                         a.username.isNotEmpty ? '@${a.username}' : a.email,
-                        style: const TextStyle(color: textDim)),
+                        style: TextStyle(color: textDim)),
                     trailing: IconButton(
-                      icon: const Icon(CupertinoIcons.trash_fill,
+                      icon: Icon(CupertinoIcons.trash_fill,
                           color: textDim, size: 19),
                       tooltip: 'Remove saved account',
                       onPressed: () async {
@@ -714,7 +714,7 @@ class _SwitchAccountPageState extends State<SwitchAccountPage> {
                   ),
                 ),
             if (accounts.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(vertical: 14),
                 child: Text(
                     'No saved accounts yet. Log in to another account '
@@ -755,7 +755,7 @@ class ChannelsSection extends StatelessWidget {
             child: Row(children: [
               Expanded(
                 child: Row(children: [
-                  const Text('Channels ',
+                  Text('Channels ',
                       style: TextStyle(
                           color: textMain,
                           fontSize: 17,
@@ -788,7 +788,7 @@ class ChannelsSection extends StatelessWidget {
                   photoUrl: (d.data()['photoUrl'] ?? '').toString(),
                   size: 50),
               title: Text((d.data()['name'] ?? 'Channel').toString(),
-                  style: const TextStyle(
+                  style: TextStyle(
                       color: textMain, fontWeight: FontWeight.w700)),
               subtitle: Text(
                   (d.data()['lastMessage'] ?? 'Broadcast channel').toString(),
@@ -803,7 +803,7 @@ class ChannelsSection extends StatelessWidget {
               trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                 Text(
                     '${List<String>.from(d.data()['followers'] ?? const []).length} followers',
-                    style: const TextStyle(color: textDim, fontSize: 11.5)),
+                    style: TextStyle(color: textDim, fontSize: 11.5)),
                 if (channelHasUnread(d.id, d.data(), me.uid)) ...[
                   const SizedBox(width: 8),
                   const CountDot(count: 1),
@@ -899,7 +899,7 @@ class _ChannelPageState extends State<ChannelPage> {
             backgroundColor: bg,
             elevation: 0,
             leading: IconButton(
-              icon: const Icon(CupertinoIcons.back, color: textMain),
+              icon: Icon(CupertinoIcons.back, color: textMain),
               onPressed: () => Navigator.pop(context),
             ),
             titleSpacing: 0,
@@ -914,13 +914,13 @@ class _ChannelPageState extends State<ChannelPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text((d['name'] ?? 'Channel').toString(),
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: textMain,
                               fontSize: 16,
                               fontWeight: FontWeight.w700)),
                       Text('${followers.length} followers • Channel',
                           style:
-                              const TextStyle(color: textDim, fontSize: 12)),
+                              TextStyle(color: textDim, fontSize: 12)),
                     ]),
               ),
             ]),
@@ -968,7 +968,7 @@ class _ChannelPageState extends State<ChannelPage> {
                 decoration: BoxDecoration(
                     color: card, borderRadius: BorderRadius.circular(16)),
                 child: Text(d['description'].toString(),
-                    style: const TextStyle(color: textDim, height: 1.45)),
+                    style: TextStyle(color: textDim, height: 1.45)),
               ),
             Expanded(
               child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -1005,7 +1005,7 @@ class _ChannelPageState extends State<ChannelPage> {
                               color: card2,
                               borderRadius: BorderRadius.circular(20),
                               border: Border.all(
-                                  color: const Color(0xFF2A3358))),
+                                  color: lumiBorder)),
                           child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -1016,8 +1016,8 @@ class _ChannelPageState extends State<ChannelPage> {
                                         fontWeight: FontWeight.w800)),
                                 const SizedBox(height: 3),
                                 Text((m['text'] ?? '').toString(),
-                                    style: const TextStyle(
-                                        color: Colors.white,
+                                    style: TextStyle(
+                                        color: textMain,
                                         fontSize: 15.5,
                                         height: 1.4)),
                                 const SizedBox(height: 7),
@@ -1043,20 +1043,20 @@ class _ChannelPageState extends State<ChannelPage> {
                                                 fontSize: 17,
                                                 color: reactions[me.uid] == e
                                                     ? null
-                                                    : Colors.white54)),
+                                                    : textDim)),
                                       ),
                                     ),
                                   if (reactions.isNotEmpty)
                                     Text('${reactions.length}',
-                                        style: const TextStyle(
-                                            color: Colors.white60,
+                                        style: TextStyle(
+                                            color: textDim,
                                             fontSize: 12)),
                                   const SizedBox(width: 8),
                                   Text(
                                       timeLabel(
                                           m['createdAt'] as Timestamp?),
-                                      style: const TextStyle(
-                                          color: Colors.white60,
+                                      style: TextStyle(
+                                          color: textDim,
                                           fontSize: 10.5)),
                                 ]),
                               ]),
@@ -1076,12 +1076,12 @@ class _ChannelPageState extends State<ChannelPage> {
                     Expanded(
                       child: TextField(
                         controller: textC,
-                        style: const TextStyle(color: textMain),
+                        style: TextStyle(color: textMain),
                         minLines: 1,
                         maxLines: 4,
                         decoration: InputDecoration(
                           hintText: 'Post an update...',
-                          hintStyle: const TextStyle(color: textDim),
+                          hintStyle: TextStyle(color: textDim),
                           filled: true,
                           fillColor: card,
                           contentPadding: const EdgeInsets.symmetric(
@@ -1125,7 +1125,7 @@ class _ChannelPageState extends State<ChannelPage> {
                 ),
               )
             else
-              const SafeArea(
+              SafeArea(
                 top: false,
                 child: Padding(
                   padding: EdgeInsets.all(16),
@@ -1158,7 +1158,7 @@ Future<String?> showStickerPicker(BuildContext context) {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Stickers',
+          Text('Stickers',
               style: TextStyle(
                   color: textMain, fontSize: 19, fontWeight: FontWeight.w800)),
           const SizedBox(height: 16),
@@ -1310,7 +1310,7 @@ class StoryStickersOverlay extends StatelessWidget {
                             decoration: BoxDecoration(
                               gradient: votes[me.uid] == opt
                                   ? const LinearGradient(
-                                      colors: [purple, Color(0xFFEC4899)])
+                                      colors: [purple, purple2])
                                   : null,
                               color: votes[me.uid] == opt ? null : card2,
                               borderRadius: BorderRadius.circular(14),
@@ -1409,7 +1409,7 @@ class ScheduledPostsSection extends StatelessWidget {
         if (docs.isEmpty) return const SizedBox.shrink();
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const SizedBox(height: 22),
-          const Text('Scheduled posts ',
+          Text('Scheduled posts ',
               style: TextStyle(
                   color: textMain, fontSize: 18, fontWeight: FontWeight.w800)),
           const SizedBox(height: 10),
@@ -1447,12 +1447,12 @@ class ScheduledPostsSection extends StatelessWidget {
                                .toString(),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: textMain,
                                 fontWeight: FontWeight.w700)),
                         Text(
                            'Publishes ${timeLabel(d.data()['scheduledAt'] as Timestamp?)}',
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: textDim, fontSize: 12)),
                       ]),
                 ),
@@ -1557,11 +1557,11 @@ class _UploadPreviewPageState extends State<UploadPreviewPage> {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
+          icon: Icon(CupertinoIcons.back, color: textMain),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(widget.title,
-            style: const TextStyle(
+            style: TextStyle(
                 color: textMain, fontWeight: FontWeight.w800)),
       ),
       body: ListView(padding: const EdgeInsets.all(18), children: [
@@ -1619,7 +1619,7 @@ class _UploadPreviewPageState extends State<UploadPreviewPage> {
         TextField(
           controller: captionC,
           maxLines: 3,
-          style: const TextStyle(color: textMain),
+          style: TextStyle(color: textMain),
           decoration: inputDeco(widget.captionHint, CupertinoIcons.text_quote),
         ),
         if (widget.summary.isNotEmpty)...[
@@ -1640,7 +1640,7 @@ class _UploadPreviewPageState extends State<UploadPreviewPage> {
                         const SizedBox(width: 9),
                         Expanded(
                             child: Text(line,
-                                style: const TextStyle(color: textMain))),
+                                style: TextStyle(color: textMain))),
                       ]),
                     ),
                 ]),
@@ -1659,14 +1659,14 @@ class _UploadPreviewPageState extends State<UploadPreviewPage> {
             decoration: BoxDecoration(
                 color: card,
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: const Color(0xFF232B4D))),
-            child: const Text('Back to edit',
+                border: Border.all(color: lumiBorder)),
+            child: Text('Back to edit',
                 style: TextStyle(
                     color: textMain, fontWeight: FontWeight.w700)),
           ),
         ),
         const SizedBox(height: 12),
-        const Center(
+        Center(
           child: Text('Nothing is uploaded until you tap Confirm.',
               style: TextStyle(color: textDim, fontSize: 12.5)),
         ),
@@ -1792,14 +1792,14 @@ Future<bool> promptSetPin(BuildContext context, AppUser me) async {
             controller: c1,
             obscureText: true,
             keyboardType: TextInputType.number,
-            style: const TextStyle(color: textMain),
+            style: TextStyle(color: textMain),
             decoration: inputDeco('New PIN', CupertinoIcons.lock)),
         const SizedBox(height: 12),
         TextField(
             controller: c2,
             obscureText: true,
             keyboardType: TextInputType.number,
-            style: const TextStyle(color: textMain),
+            style: TextStyle(color: textMain),
             decoration: inputDeco('Repeat PIN', CupertinoIcons.lock)),
       ]),
       actions: [
@@ -1865,15 +1865,15 @@ class MessageRequestsEntry extends StatelessWidget {
             height: 50,
             decoration: BoxDecoration(
                 gradient: const LinearGradient(
-                    colors: [purple, Color(0xFFEC4899)]),
+                    colors: [purple, purple2]),
                 shape: BoxShape.circle),
             child: const Icon(CupertinoIcons.tray_fill,
                 color: Colors.white, size: 22),
           ),
           title: Text('Message requests ($pending)',
-              style: const TextStyle(
+              style: TextStyle(
                   color: textMain, fontWeight: FontWeight.w800)),
-          subtitle: const Text('People who are not your friends yet',
+          subtitle: Text('People who are not your friends yet',
               style: TextStyle(color: textDim)),
           trailing: CountDot(count: pending),
           onTap: () => Navigator.push(
@@ -1896,10 +1896,10 @@ class MessageRequestsPage extends StatelessWidget {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
+          icon: Icon(CupertinoIcons.back, color: textMain),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('Message requests',
+        title: Text('Message requests',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w700)),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -1944,14 +1944,14 @@ class MessageRequestsPage extends StatelessWidget {
                               children: [
                                 NameWithBadge(user: u, fontSize: 16),
                                 Text('@${u.username}',
-                                    style: const TextStyle(color: textDim)),
+                                    style: TextStyle(color: textDim)),
                                 const SizedBox(height: 3),
                                 Text(
                                     (d.data()['lastMessage'] ?? '')
                                        .toString(),
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                         color: textMain, height: 1.35)),
                               ]),
                         ),
@@ -1985,7 +1985,7 @@ class MessageRequestsPage extends StatelessWidget {
                               decoration: BoxDecoration(
                                   color: card2,
                                   borderRadius: BorderRadius.circular(18)),
-                              child: const Text('Decline',
+                              child: Text('Decline',
                                   style: TextStyle(
                                       color: textMain,
                                       fontWeight: FontWeight.w700)),
@@ -2012,7 +2012,9 @@ class MessageRequestsPage extends StatelessWidget {
                             height: 54,
                             alignment: Alignment.center,
                             decoration: BoxDecoration(
-                                color: const Color(0xFF3A1626),
+                                color: lumiDark
+                                            ? const Color(0xFF3A1626)
+                                            : const Color(0xFFFFE3E3),
                                 borderRadius: BorderRadius.circular(18)),
                             child: const Icon(CupertinoIcons.nosign,
                                 color: Color(0xFFFF6B6B)),

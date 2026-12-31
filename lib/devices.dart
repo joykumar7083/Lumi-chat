@@ -298,7 +298,7 @@ class DevicesPage extends StatelessWidget {
               return ListView(
                   padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
                   children: [
-                    const Text(
+                    Text(
                         'Devices signed in to your account. '
                         'Log out any device you do not recognize.',
                         style: TextStyle(color: textDim, height: 1.5)),
@@ -385,7 +385,7 @@ class DevicesPage extends StatelessWidget {
                     Flexible(
                       child: Text(model,
                           maxLines: 2,
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: textMain,
                               fontSize: 15.5,
                               fontWeight: FontWeight.w800)),
@@ -414,7 +414,7 @@ class DevicesPage extends StatelessWidget {
                         ? 'Logged out'
                         : 'Last active ${lastSeen == null ? 'recently' : timeLabel(lastSeen)}'
                             '${created == null ? '' : ' - since ${timeLabel(created)}'}',
-                    style: const TextStyle(color: textDim, fontSize: 12.5),
+                    style: TextStyle(color: textDim, fontSize: 12.5),
                   ),
                 ]),
           ),
@@ -428,7 +428,7 @@ class DevicesPage extends StatelessWidget {
             ),
           if (revoked)
             IconButton(
-              icon: const Icon(CupertinoIcons.trash_fill,
+              icon: Icon(CupertinoIcons.trash_fill,
                   color: textDim, size: 19),
               tooltip: 'Remove',
               onPressed: () => d.reference.delete(),
@@ -473,7 +473,7 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
 
   Future<void> _customize(AppUser other) async {
     final colors = <int>[
-      0xFF151A2E, 0xFF3B0764, 0xFF500724, 0xFF052E16,
+      0xFFF7F3FF, 0xFFEFE7FF, 0xFF151A2E, 0xFF3B0764, 0xFF500724, 0xFF052E16,
       0xFF082F49, 0xFF451A03, 0xFF111827, 0xFF4A044E,
     ];
     await lumiSheet<void>(context,
@@ -482,7 +482,7 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Theme color',
+              Text('Theme color',
                   style: TextStyle(
                       color: textDim, fontWeight: FontWeight.w700)),
               const SizedBox(height: 12),
@@ -573,7 +573,7 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
                           : h == 24
                               ? 'After 24 hours'
                               : 'After 7 days',
-                  style: const TextStyle(color: textMain)),
+                  style: TextStyle(color: textMain)),
               onTap: () => Navigator.pop(context, h),
             ),
         ]));
@@ -799,7 +799,7 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
           ),
           const SizedBox(height: 8),
           Text(label,
-              style: const TextStyle(
+              style: TextStyle(
                   color: textMain,
                   fontSize: 13,
                   fontWeight: FontWeight.w700)),
@@ -828,7 +828,7 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
                 backgroundColor: bg,
                 elevation: 0,
                 leading: IconButton(
-                  icon: const Icon(CupertinoIcons.back, color: textMain),
+                  icon: Icon(CupertinoIcons.back, color: textMain),
                   onPressed: () => Navigator.pop(context),
                 ),
               ),
@@ -858,7 +858,7 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
                                     blocked.contains(other.uid)
                                 ? '${nickname.isNotEmpty ? '$nickname - ' : ''}@${other.username}'
                                 : '@${other.username} - ${lastSeenLabel(other)}',
-                            style: const TextStyle(color: textDim)),
+                            style: TextStyle(color: textDim)),
                       ),
                     ),
                     const SizedBox(height: 24),
@@ -978,7 +978,7 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
             color: selected ? null : card,
             borderRadius: BorderRadius.circular(16),
             border: Border.all(
-                color: selected ? Colors.transparent : const Color(0xFF232B4D)),
+                color: selected ? Colors.transparent : lumiBorder),
           ),
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             Icon(icon,
@@ -1054,7 +1054,7 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
                     Image.network(url, fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => Container(
                             color: card2,
-                            child: const Icon(CupertinoIcons.photo,
+                            child: Icon(CupertinoIcons.photo,
                                 color: textDim))),
                     if (isVideo)
                       const Center(
@@ -1081,7 +1081,7 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
               onTap: () => launchUrl(Uri.parse(url),
                   mode: LaunchMode.externalApplication),
               trailing: IconButton(
-                icon: const Icon(CupertinoIcons.doc_on_doc,
+                icon: Icon(CupertinoIcons.doc_on_doc,
                     color: textDim, size: 18),
                 onPressed: () async {
                   await Clipboard.setData(ClipboardData(text: url));
@@ -1099,7 +1099,7 @@ class _ChatInfoPageState extends State<ChatInfoPage> {
                   '${m['durationSec'] ?? 0}s - ${timeLabel(m['createdAt'] as Timestamp?)}',
               color: accentColors.$1,
               onTap: () => downloadMedia(context, audio, kind: 'voice'),
-              trailing: const Icon(CupertinoIcons.arrow_down_circle,
+              trailing: Icon(CupertinoIcons.arrow_down_circle,
                   color: textDim, size: 20),
             ));
           }

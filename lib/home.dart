@@ -32,13 +32,22 @@ class _HomePageState extends State<HomePage> {
     ];
     return Scaffold(
       body: IndexedStack(index: tab, children: pages),
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          color: Color(0xF2151A2E),
-          border: Border(top: BorderSide(color: Color(0xFF232B4D))),
-        ),
-        child: SafeArea(
-          top: false,
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Container(
+          margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+          decoration: BoxDecoration(
+            color: card,
+            borderRadius: BorderRadius.circular(99),
+            border: Border.all(color: lumiBorder),
+            boxShadow: [
+              BoxShadow(
+                  color: purple.withValues(alpha: lumiDark ? 0.25 : 0.16),
+                  blurRadius: 24,
+                  offset: const Offset(0, 10)),
+            ],
+          ),
           child: Row(
             children: [
               for (var i = 0; i < items.length; i++)
@@ -49,8 +58,15 @@ class _HomePageState extends State<HomePage> {
                       tab = i;
                       _adminBadgeTick++;
                     }),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 9),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOut,
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      padding: const EdgeInsets.symmetric(vertical: 7),
+                      decoration: BoxDecoration(
+                        color: tab == i ? card2 : Colors.transparent,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -178,9 +194,8 @@ class PageHeader extends StatelessWidget {
         children: [
           Expanded(
             child: ShaderMask(
-              shaderCallback: (r) => const LinearGradient(
-                      colors: [textMain, Color(0xFFC4B5FD)])
-                 .createShader(r),
+              shaderCallback: (r) =>
+                  LinearGradient(colors: [textMain, purple]).createShader(r),
               child: Text(title,
                   style: const TextStyle(
                       fontSize: 34,
@@ -333,8 +348,12 @@ class _ChatListPageState extends State<ChatListPage> {
                     final unread =
                         ((d['unread'] as Map?)?[me.uid] ?? 0) as num;
                     return ListTile(
+                      tileColor: card,
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20),
+                          side: BorderSide(color: lumiBorder)),
                       contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 6),
+                          horizontal: 12, vertical: 6),
                       leading: GroupAvatar(
                         name: (d['name'] ?? 'Group').toString(),
                         photoUrl: (d['photoUrl'] ?? '').toString(),
@@ -343,7 +362,7 @@ class _ChatListPageState extends State<ChatListPage> {
                       title: Text((d['name'] ?? 'Group').toString(),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: textMain,
                               fontSize: 17,
                               fontWeight: FontWeight.w700)),
@@ -388,7 +407,7 @@ class _ChatListPageState extends State<ChatListPage> {
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
                           Text(timeLabel(d['lastTime'] as Timestamp?),
-                              style: const TextStyle(
+                              style: TextStyle(
                                   color: textDim, fontSize: 12)),
                           const SizedBox(height: 5),
                           CountDot(count: unread.toInt()),
@@ -514,8 +533,12 @@ class _ChatListPageState extends State<ChatListPage> {
                           return const SizedBox(height: 72);
                         }
                         return ListTile(
+                          tileColor: card,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(20),
+                              side: BorderSide(color: lumiBorder)),
                           contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 6),
+                              horizontal: 12, vertical: 6),
                           leading: Avatar(user: other, size: 54),
                           title: Row(children: [
                             Flexible(
@@ -539,7 +562,7 @@ class _ChatListPageState extends State<ChatListPage> {
                             ],
                             if (isMuted)...[
                               const SizedBox(width: 5),
-                              const Icon(CupertinoIcons.bell_slash_fill,
+                              Icon(CupertinoIcons.bell_slash_fill,
                                   color: textDim, size: 14),
                             ],
                             if (isLocked)...[
@@ -598,7 +621,7 @@ class _ChatListPageState extends State<ChatListPage> {
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               Text(timeLabel(d['lastTime'] as Timestamp?),
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       color: textDim, fontSize: 12)),
                               const SizedBox(height: 5),
                               CountDot(count: unread.toInt()),
@@ -638,7 +661,7 @@ class _ChatListPageState extends State<ChatListPage> {
                                             isPinned
                                                 ? 'Unpin chat'
                                                 : 'Pin chat',
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                                 color: textMain)),
                                         onTap: () =>
                                             Navigator.pop(ctx, 'pin'),
@@ -654,7 +677,7 @@ class _ChatListPageState extends State<ChatListPage> {
                                             isMuted
                                                 ? 'Unmute notifications'
                                                 : 'Mute notifications',
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                                 color: textMain)),
                                         onTap: () =>
                                             Navigator.pop(ctx, 'mute'),
@@ -669,7 +692,7 @@ class _ChatListPageState extends State<ChatListPage> {
                                             isLocked
                                                 ? 'Unlock chat (remove lock)'
                                                 : 'Lock chat',
-                                            style: const TextStyle(
+                                            style: TextStyle(
                                                 color: textMain)),
                                         onTap: () =>
                                             Navigator.pop(ctx, 'lock'),

@@ -161,7 +161,7 @@ class GroupAvatar extends StatelessWidget {
       height: size,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: const LinearGradient(colors: [purple, Color(0xFFEC4899)]),
+        gradient: const LinearGradient(colors: [purple, purple2]),
         image: photoUrl.isNotEmpty
             ? DecorationImage(
                 image: NetworkImage(photoUrl), fit: BoxFit.cover)
@@ -192,9 +192,9 @@ class NotificationBell extends StatelessWidget {
         width: 42,
         height: 42,
         decoration:
-            const BoxDecoration(color: card, shape: BoxShape.circle),
+            BoxDecoration(color: card, shape: BoxShape.circle),
         child: Stack(alignment: Alignment.center, children: [
-          const Icon(CupertinoIcons.bell_fill, color: textMain, size: 20),
+          Icon(CupertinoIcons.bell_fill, color: textMain, size: 20),
           Positioned(
             right: 4,
             top: 4,
@@ -308,10 +308,10 @@ class NotificationsPage extends StatelessWidget {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
+          icon: Icon(CupertinoIcons.back, color: textMain),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('Notifications',
+        title: Text('Notifications',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w700)),
         actions: [
           TextButton(
@@ -385,7 +385,7 @@ class NotificationsPage extends StatelessWidget {
                                   ? name[0].toUpperCase()
                                   : '?',
                               style: const TextStyle(
-                                  color: Colors.white,
+                                  color: purple2,
                                   fontWeight: FontWeight.w700,
                                   fontSize: 19))
                           : null,
@@ -413,7 +413,7 @@ class NotificationsPage extends StatelessWidget {
                           fontWeight:
                               read ? FontWeight.w500 : FontWeight.w700)),
                   subtitle: Text(relativeTime(d['createdAt'] as Timestamp?),
-                      style: const TextStyle(color: textDim, fontSize: 12)),
+                      style: TextStyle(color: textDim, fontSize: 12)),
                   trailing: read
                       ? null
                       : Container(
@@ -627,7 +627,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
           borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
       builder: (ctx) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Padding(
+          Padding(
             padding: EdgeInsets.all(20),
             child: Text('Story viewers',
                 style: TextStyle(
@@ -636,7 +636,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
                     fontWeight: FontWeight.w800)),
           ),
           if (users.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(bottom: 24),
               child: Text('No views yet', style: TextStyle(color: textDim)),
             ),
@@ -645,7 +645,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
               leading: Avatar(user: u, size: 46),
               title: NameWithBadge(user: u, fontSize: 15.5),
               subtitle:
-                  Text('@${u.username}', style: const TextStyle(color: textDim)),
+                  Text('@${u.username}', style: TextStyle(color: textDim)),
             ),
           const SizedBox(height: 14),
         ]),
@@ -712,7 +712,7 @@ class _StoryViewerPageState extends State<StoryViewerPage> {
                   ? child
                   : const Center(
                       child: CircularProgressIndicator(color: purple)),
-              errorBuilder: (_, __, ___) => const Center(
+              errorBuilder: (_, __, ___) => Center(
                   child: Icon(CupertinoIcons.photo,
                       color: textDim, size: 64))),
         ),

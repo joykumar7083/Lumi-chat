@@ -64,9 +64,9 @@ class _SettingsPageState extends State<SettingsPage> {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-            icon: const Icon(CupertinoIcons.back, color: textMain),
+            icon: Icon(CupertinoIcons.back, color: textMain),
             onPressed: () => Navigator.pop(context)),
-        title: const Text('Settings',
+        title: Text('Settings',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w900)),
       ),
       body: ListView(
@@ -82,7 +82,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     children: [
                       NameWithBadge(user: me, fontSize: 18),
                       Text('@${me.username}',
-                          style: const TextStyle(color: textDim)),
+                          style: TextStyle(color: textDim)),
                     ]),
               ),
             ]),
@@ -118,7 +118,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                       color: prefString('accent',
                                                   def: 'Violet') ==
                                               o.$1
-                                          ? Colors.white
+                                          ? purple2
                                           : Colors.transparent,
                                       width: 2.5),
                                 ),
@@ -168,7 +168,8 @@ class _SettingsPageState extends State<SettingsPage> {
                     if (mounted) setState(() {});
                   }),
               _toggle('amoled', 'AMOLED black',
-                 'Pure black app background', CupertinoIcons.moon_fill,
+                 'Dark theme with pure black background',
+                  CupertinoIcons.moon_fill,
                   def: false, color: const Color(0xFF9AA3C7)),
               MenuRow(
                   icon: CupertinoIcons.photo_fill,
@@ -491,7 +492,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         title: 'Profile views',
                         subtitle: 'Your profile was opened $n times.',
                         child: Text('$n',
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: textMain,
                                 fontSize: 42,
                                 fontWeight: FontWeight.w900)));
@@ -511,9 +512,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       firstDate: DateTime(now.year - 100),
                       lastDate: now,
                       builder: (ctx, child) => Theme(
-                          data: ThemeData.dark().copyWith(
-                              colorScheme: const ColorScheme.dark(
-                                  primary: purple, surface: card)),
+                          data: Theme.of(ctx).copyWith(
+                              colorScheme: Theme.of(ctx)
+                                  .colorScheme
+                                  .copyWith(primary: purple, surface: card)),
                           child: child!),
                     );
                     if (picked == null) return;
@@ -660,7 +662,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         subtitle: 'Lumi Chat is using ${fmtBytes(total)} '
                            'on this phone (documents + cache).',
                         child: Text(fmtBytes(total),
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: textMain,
                                 fontSize: 36,
                                 fontWeight: FontWeight.w900)));
@@ -894,10 +896,10 @@ AppBar lumiAppBar(BuildContext context, String title) => AppBar(
       backgroundColor: bg,
       elevation: 0,
       leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
+          icon: Icon(CupertinoIcons.back, color: textMain),
           onPressed: () => Navigator.pop(context)),
       title: Text(title,
-          style: const TextStyle(color: textMain, fontWeight: FontWeight.w900)),
+          style: TextStyle(color: textMain, fontWeight: FontWeight.w900)),
     );
 
 /// Pick users into a settings list (muted / restricted / hide-story).
@@ -945,7 +947,7 @@ class _UserListSettingPageState extends State<UserListSettingPage> {
                 leading: Avatar(user: u, size: 48),
                 title: NameWithBadge(user: u, fontSize: 16),
                 subtitle: Text('@${u.username}',
-                    style: const TextStyle(color: textDim)),
+                    style: TextStyle(color: textDim)),
                 trailing: LumiSwitch(
                   value: on,
                   onChanged: (v) async {
@@ -1017,7 +1019,7 @@ class CloseFriendsEditPage extends StatelessWidget {
                           leading: Avatar(user: u, size: 48),
                           title: NameWithBadge(user: u, fontSize: 16),
                           subtitle: Text('@${u.username}',
-                              style: const TextStyle(color: textDim)),
+                              style: TextStyle(color: textDim)),
                           trailing: LumiSwitch(
                             value: closeIds.contains(id),
                             onChanged: (v) => setCloseFriend(me.uid, id, v),
@@ -1078,11 +1080,11 @@ class StarredMessagesPage extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text((d.data()['senderName'] ?? '').toString(),
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       color: textMain,
                                       fontWeight: FontWeight.w800)),
                               Text((d.data()['text'] ?? '').toString(),
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       color: textDim, height: 1.4)),
                             ]),
                       ),
@@ -1184,7 +1186,7 @@ class _SavedMessagesPageState extends State<SavedMessagesPage> {
               Expanded(
                 child: TextField(
                   controller: textC,
-                  style: const TextStyle(color: textMain),
+                  style: TextStyle(color: textMain),
                   decoration: inputDeco(
                      'Write a note...', CupertinoIcons.bookmark),
                 ),
@@ -1268,11 +1270,11 @@ class ScheduledMessagesPage extends StatelessWidget {
                             children: [
                               Text(
                                  'To ${d.data()['toName'] ?? ''} • ${timeLabel(d.data()['sendAt'] as Timestamp?)}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       color: textMain,
                                       fontWeight: FontWeight.w800)),
                               Text((d.data()['text'] ?? '').toString(),
-                                  style: const TextStyle(color: textDim)),
+                                  style: TextStyle(color: textDim)),
                             ]),
                       ),
                       IconButton(
@@ -1337,7 +1339,7 @@ Future<void> scheduleMessageFlow(BuildContext context, AppUser me,
             leading: Avatar(user: u, size: 46),
             title: NameWithBadge(user: u, fontSize: 16),
             subtitle: Text('@${u.username}',
-                style: const TextStyle(color: textDim)),
+                style: TextStyle(color: textDim)),
             onTap: () {
               picked = u;
               Navigator.pop(context);
@@ -1354,9 +1356,10 @@ Future<void> scheduleMessageFlow(BuildContext context, AppUser me,
     firstDate: DateTime.now(),
     lastDate: DateTime.now().add(const Duration(days: 365)),
     builder: (ctx, child) => Theme(
-        data: ThemeData.dark().copyWith(
-            colorScheme:
-                const ColorScheme.dark(primary: purple, surface: card)),
+        data: Theme.of(ctx).copyWith(
+                              colorScheme: Theme.of(ctx)
+                                  .colorScheme
+                                  .copyWith(primary: purple, surface: card)),
         child: child!),
   );
   if (date == null || !context.mounted) return;
@@ -1364,9 +1367,10 @@ Future<void> scheduleMessageFlow(BuildContext context, AppUser me,
     context: context,
     initialTime: TimeOfDay.now(),
     builder: (ctx, child) => Theme(
-        data: ThemeData.dark().copyWith(
-            colorScheme:
-                const ColorScheme.dark(primary: purple, surface: card)),
+        data: Theme.of(ctx).copyWith(
+                              colorScheme: Theme.of(ctx)
+                                  .colorScheme
+                                  .copyWith(primary: purple, surface: card)),
         child: child!),
   );
   if (time == null) return;
@@ -1464,9 +1468,10 @@ class RemindersPage extends StatelessWidget {
             firstDate: DateTime.now(),
             lastDate: DateTime.now().add(const Duration(days: 365)),
             builder: (ctx, child) => Theme(
-                data: ThemeData.dark().copyWith(
-                    colorScheme: const ColorScheme.dark(
-                        primary: purple, surface: card)),
+                data: Theme.of(ctx).copyWith(
+                              colorScheme: Theme.of(ctx)
+                                  .colorScheme
+                                  .copyWith(primary: purple, surface: card)),
                 child: child!),
           );
           if (date == null || !context.mounted) return;
@@ -1474,9 +1479,10 @@ class RemindersPage extends StatelessWidget {
             context: context,
             initialTime: TimeOfDay.now(),
             builder: (ctx, child) => Theme(
-                data: ThemeData.dark().copyWith(
-                    colorScheme: const ColorScheme.dark(
-                        primary: purple, surface: card)),
+                data: Theme.of(ctx).copyWith(
+                              colorScheme: Theme.of(ctx)
+                                  .colorScheme
+                                  .copyWith(primary: purple, surface: card)),
                 child: child!),
           );
           if (time == null) return;
@@ -1544,7 +1550,7 @@ class RemindersPage extends StatelessWidget {
                                             : null)),
                                 Text(
                                    '${due && !done ? 'Due • ' : ''}${timeLabel(at)}',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                         color: textDim, fontSize: 12.5)),
                               ]),
                         ),
@@ -1638,7 +1644,7 @@ class _GlobalMessageSearchPageState extends State<GlobalMessageSearchPage> {
           child: TextField(
             onChanged: (v) => query = v.trim().toLowerCase(),
             onSubmitted: (_) => _search(),
-            style: const TextStyle(color: textMain),
+            style: TextStyle(color: textMain),
             decoration: inputDeco(
                'Search in all chats, then press enter',
                 CupertinoIcons.search),
@@ -1667,17 +1673,17 @@ class _GlobalMessageSearchPageState extends State<GlobalMessageSearchPage> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text((r.$2['senderName'] ?? '').toString(),
-                                style: const TextStyle(
+                                style: TextStyle(
                                     color: textMain,
                                     fontWeight: FontWeight.w800)),
                             const SizedBox(height: 3),
                             Text((r.$2['text'] ?? '').toString(),
-                                style: const TextStyle(
+                                style: TextStyle(
                                     color: textDim, height: 1.4)),
                             const SizedBox(height: 3),
                             Text(
                                 timeLabel(r.$2['createdAt'] as Timestamp?),
-                                style: const TextStyle(
+                                style: TextStyle(
                                     color: textDim, fontSize: 11.5)),
                           ]),
                     ),
@@ -1755,7 +1761,7 @@ class PostInsightsPage extends StatelessWidget {
                                 width: 54,
                                 height: 54,
                                 color: card2,
-                                child: const Icon(CupertinoIcons.photo,
+                                child: Icon(CupertinoIcons.photo,
                                     color: textDim))),
                       ),
                       const SizedBox(width: 13),
@@ -1767,12 +1773,12 @@ class PostInsightsPage extends StatelessWidget {
                                   (d.data()['caption'] ?? 'Post').toString(),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       color: textMain,
                                       fontWeight: FontWeight.w700)),
                               Text(
                                  ' ${List.from(d.data()['likes'] ?? const []).length} •  ${d.data()['commentsCount'] ?? 0} •  ${(d.data()['views'] as num?)?.toInt() ?? 0}',
-                                  style: const TextStyle(color: textDim)),
+                                  style: TextStyle(color: textDim)),
                             ]),
                       ),
                     ]),
@@ -1834,7 +1840,7 @@ class StoryInsightsPage extends StatelessWidget {
                                 width: 54,
                                 height: 54,
                                 color: card2,
-                                child: const Icon(CupertinoIcons.photo,
+                                child: Icon(CupertinoIcons.photo,
                                     color: textDim))),
                       ),
                       const SizedBox(width: 13),
@@ -1846,12 +1852,12 @@ class StoryInsightsPage extends StatelessWidget {
                                   (d.data()['caption'] ?? 'Story').toString(),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       color: textMain,
                                       fontWeight: FontWeight.w700)),
                               Text(
                                  ' ${List.from(d.data()['viewers'] ?? const []).length} viewers •  ${List.from(d.data()['likes'] ?? const []).length} likes',
-                                  style: const TextStyle(color: textDim)),
+                                  style: TextStyle(color: textDim)),
                             ]),
                       ),
                     ]),
@@ -1915,7 +1921,7 @@ class StoryArchivePage extends StatelessWidget {
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => Container(
                           color: card2,
-                          child: const Icon(CupertinoIcons.photo,
+                          child: Icon(CupertinoIcons.photo,
                               color: textDim))),
                 ),
               );
@@ -1969,12 +1975,12 @@ class LoginActivityPage extends StatelessWidget {
                         child: Text(
                             (d.data()['device'] ?? 'Android device')
                                .toString(),
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: textMain,
                                 fontWeight: FontWeight.w700)),
                       ),
                       Text(relativeTime(d.data()['at'] as Timestamp?),
-                          style: const TextStyle(color: textDim)),
+                          style: TextStyle(color: textDim)),
                     ]),
                   ),
                 ),
@@ -2017,13 +2023,13 @@ class HelpPage extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(f.$1,
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: textMain,
                               fontWeight: FontWeight.w800,
                               fontSize: 15.5)),
                       const SizedBox(height: 6),
                       Text(f.$2,
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: textDim, height: 1.5)),
                     ]),
               ),
@@ -2062,7 +2068,7 @@ class AboutPage extends StatelessWidget {
                   color: Colors.white, size: 48),
             ),
             const SizedBox(height: 22),
-            const Text('Lumi Chat',
+            Text('Lumi Chat',
                 style: TextStyle(
                     color: textMain,
                     fontSize: 30,
@@ -2071,7 +2077,7 @@ class AboutPage extends StatelessWidget {
             Text('Version $realVersionName ($realVersionCode)',
                 style: TextStyle(color: textDim)),
             const SizedBox(height: 14),
-            const Text(
+            Text(
                'A premium chat & social app for friends — chats, calls, posts, stories, reels and more.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: textDim, height: 1.55)),
@@ -2111,13 +2117,13 @@ class _TwoStepPinPageState extends State<TwoStepPinPage> {
                   color: Colors.white, size: 42),
             ),
             const SizedBox(height: 22),
-            const Text('Two-step verification',
+            Text('Two-step verification',
                 style: TextStyle(
                     color: textMain,
                     fontSize: 24,
                     fontWeight: FontWeight.w900)),
             const SizedBox(height: 8),
-            const Text('Enter your PIN to open Lumi Chat',
+            Text('Enter your PIN to open Lumi Chat',
                 style: TextStyle(color: textDim)),
             const SizedBox(height: 24),
             TextField(
@@ -2125,7 +2131,7 @@ class _TwoStepPinPageState extends State<TwoStepPinPage> {
               obscureText: true,
               keyboardType: TextInputType.number,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                   color: textMain, fontSize: 22, letterSpacing: 6),
               decoration: inputDeco('PIN', CupertinoIcons.lock),
             ),
@@ -2144,7 +2150,7 @@ class _TwoStepPinPageState extends State<TwoStepPinPage> {
             const SizedBox(height: 12),
             TextButton(
               onPressed: () => lumiSignOut(),
-              child: const Text('Log out instead',
+              child: Text('Log out instead',
                   style: TextStyle(color: textDim)),
             ),
           ]),

@@ -31,11 +31,11 @@ class CountsRow extends StatelessWidget {
         },
         child: hideCount
             ? Column(children: [
-                const Icon(CupertinoIcons.lock_fill,
+                Icon(CupertinoIcons.lock_fill,
                     color: textDim, size: 19),
                 const SizedBox(height: 2),
                 Text(label,
-                    style: const TextStyle(color: textDim, fontSize: 12.5)),
+                    style: TextStyle(color: textDim, fontSize: 12.5)),
               ])
             : _CountValue(
                 // Keyed by profile+label so a different profile gets a
@@ -72,12 +72,12 @@ class CountsRow extends StatelessWidget {
               decoration: BoxDecoration(
                   color: card,
                   borderRadius: BorderRadius.circular(22),
-                  border: Border.all(color: const Color(0xFF232B4D))),
+                  border: Border.all(color: lumiBorder)),
               child: Row(
                 children: [
                   Expanded(
                       child: locked
-                          ? const Column(children: [
+                          ? Column(children: [
                               Icon(CupertinoIcons.lock_fill,
                                   color: textDim, size: 19),
                               SizedBox(height: 2),
@@ -175,11 +175,11 @@ class _CountValueState extends State<_CountValue> {
   Widget build(BuildContext context) {
     Widget col(String value) => Column(children: [
           Text(value,
-              style: const TextStyle(
+              style: TextStyle(
                   color: textMain, fontSize: 20, fontWeight: FontWeight.w800)),
           const SizedBox(height: 2),
           Text(widget.label,
-              style: const TextStyle(color: textDim, fontSize: 12.5)),
+              style: TextStyle(color: textDim, fontSize: 12.5)),
         ]);
     if (widget.overrideCount >= 0) {
       return col(formatCount(widget.overrideCount));
@@ -224,7 +224,7 @@ class SongCard extends StatelessWidget {
               height: 48,
               decoration: BoxDecoration(
                 gradient:
-                    const LinearGradient(colors: [purple, Color(0xFFEC4899)]),
+                    const LinearGradient(colors: [purple, purple2]),
                 borderRadius: BorderRadius.circular(15),
               ),
               child: const Icon(CupertinoIcons.play_fill, color: Colors.white),
@@ -234,7 +234,7 @@ class SongCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Profile song',
+                  Text('Profile song',
                       style: TextStyle(color: textDim, fontSize: 12)),
                   const SizedBox(height: 2),
                   Text(
@@ -243,7 +243,7 @@ class SongCard extends StatelessWidget {
                           : 'Song link',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: textMain,
                           fontWeight: FontWeight.w700,
                           fontSize: 15.5)),
@@ -332,7 +332,7 @@ class RelationshipButtons extends StatelessWidget {
                     iBlocked
                         ? 'You blocked ${other.name}.'
                         : 'This user is unavailable.',
-                    style: const TextStyle(color: textDim)),
+                    style: TextStyle(color: textDim)),
               ),
               if (iBlocked)
                 TextButton(
@@ -558,7 +558,7 @@ class UserProfilePage extends StatelessWidget {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
+          icon: Icon(CupertinoIcons.back, color: textMain),
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -580,7 +580,7 @@ class UserProfilePage extends StatelessWidget {
                     blocked.contains(u.uid)
                         ? '@${u.username}'
                         : '@${u.username} • ${lastSeenLabel(u)}',
-                    style: const TextStyle(color: textDim, fontSize: 14)),
+                    style: TextStyle(color: textDim, fontSize: 14)),
               )),
               if (u.bio.isNotEmpty)...[
                 const SizedBox(height: 10),
@@ -588,13 +588,13 @@ class UserProfilePage extends StatelessWidget {
                     child: Text(u.bio,
                         textAlign: TextAlign.center,
                         style:
-                            const TextStyle(color: textMain, height: 1.45))),
+                            TextStyle(color: textMain, height: 1.45))),
               ],
               if (u.birthday.isNotEmpty)...[
                 const SizedBox(height: 8),
                 Center(
                     child: Text(' Birthday: ${u.birthday}',
-                        style: const TextStyle(color: textDim))),
+                        style: TextStyle(color: textDim))),
               ],
               if (u.profileLink.isNotEmpty)...[
                 const SizedBox(height: 6),
@@ -656,7 +656,7 @@ class UserProfilePage extends StatelessWidget {
                       color: card,
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(color: purple)),
-                  child: const Row(
+                  child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(CupertinoIcons.phone_fill,
@@ -703,7 +703,7 @@ class UserProfilePage extends StatelessWidget {
                         color: card,
                         borderRadius: BorderRadius.circular(18),
                         border:
-                            Border.all(color: const Color(0xFF232B4D))),
+                            Border.all(color: lumiBorder)),
                     child: Text(iBlocked ? 'Unblock user' : 'Block user',
                         style: const TextStyle(
                             color: Color(0xFFFF6B6B),
@@ -725,7 +725,7 @@ class UserProfilePage extends StatelessWidget {
                   decoration: BoxDecoration(
                       color: card,
                       borderRadius: BorderRadius.circular(18),
-                      border: Border.all(color: const Color(0xFF232B4D))),
+                      border: Border.all(color: lumiBorder)),
                   child: const Text('Report user',
                       style: TextStyle(
                           color: Color(0xFFFF6B6B),
@@ -734,7 +734,7 @@ class UserProfilePage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 22),
-              const Text('Posts',
+              Text('Posts',
                   style: TextStyle(
                       color: textMain,
                       fontSize: 18,
@@ -757,7 +757,7 @@ class UserProfilePage extends StatelessWidget {
                       decoration: BoxDecoration(
                           color: card,
                           borderRadius: BorderRadius.circular(22)),
-                      child: const Column(children: [
+                      child: Column(children: [
                         Icon(CupertinoIcons.lock_fill,
                             color: textDim, size: 44),
                         SizedBox(height: 12),

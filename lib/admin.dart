@@ -129,7 +129,7 @@ class _AdminPageState extends State<AdminPage> {
                               color: Colors.white)),
                     ),
                     Text('Welcome back, ${me.name} ',
-                        style: const TextStyle(color: textDim)),
+                        style: TextStyle(color: textDim)),
                   ]),
             ),
             IconButton(
@@ -139,7 +139,7 @@ class _AdminPageState extends State<AdminPage> {
             ),
             Avatar(user: me, size: 48),
           ]),
-          const SectionTitle('Overview', subtitle: 'Tap a card to manage'),
+          SectionTitle('Overview', subtitle: 'Tap a card to manage'),
           GridView.count(
             crossAxisCount: 2,
             shrinkWrap: true,
@@ -252,7 +252,7 @@ class _AdminPageState extends State<AdminPage> {
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                     _AdminCountDot(tick: _counts.length),
                     const SizedBox(width: 8),
-                    const Icon(CupertinoIcons.chevron_right,
+                    Icon(CupertinoIcons.chevron_right,
                         color: textDim, size: 17),
                   ]),
                   onTap: () async {
@@ -410,14 +410,14 @@ Future<void> showDisplayCountsDialog(BuildContext context, AppUser target) async
         child: TextField(
           controller: c,
           keyboardType: TextInputType.number,
-          style: const TextStyle(color: textMain),
+          style: TextStyle(color: textMain),
           decoration: inputDeco(label, CupertinoIcons.number),
         ),
       );
   final ok = await lumiSheet<bool>(context,
       title: 'Display counts @${target.username}',
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text(
+        Text(
             'Shown on the profile only. Leave empty to show the real count. The real follower list does not change.',
             style: TextStyle(color: textDim, height: 1.4)),
         const SizedBox(height: 16),
@@ -474,9 +474,9 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-            icon: const Icon(CupertinoIcons.back, color: textMain),
+            icon: Icon(CupertinoIcons.back, color: textMain),
             onPressed: () => Navigator.pop(context)),
-        title: const Text('All users',
+        title: Text('All users',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w900)),
       ),
       body: Column(children: [
@@ -484,7 +484,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
           padding: const EdgeInsets.fromLTRB(18, 6, 18, 10),
           child: TextField(
             onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
-            style: const TextStyle(color: textMain),
+            style: TextStyle(color: textMain),
             decoration: inputDeco('Search name or @username',
                 CupertinoIcons.search),
           ),
@@ -510,7 +510,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                             : null,
                         color: filter == f.$1 ? null : card,
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: const Color(0xFF2A3260)),
+                        border: Border.all(color: lumiBorder),
                       ),
                       child: Text(f.$2,
                           style: TextStyle(
@@ -529,10 +529,10 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                   decoration: BoxDecoration(
                       color: card,
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFF2A3260))),
+                      border: Border.all(color: lumiBorder)),
                   child: Text(
                       sort == 'name' ? 'Sort: Name' : 'Sort: Online first',
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: textDim,
                           fontWeight: FontWeight.w700,
                           fontSize: 13)),
@@ -608,7 +608,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
                                         fontSize: 12.5)),
                               ]),
                         ),
-                        const Icon(CupertinoIcons.chevron_right,
+                        Icon(CupertinoIcons.chevron_right,
                             color: textDim, size: 17),
                       ]),
                     ),
@@ -656,9 +656,9 @@ class _AdminUserDetailPageState extends State<AdminUserDetailPage> {
         future: _counts.putIfAbsent(label, () => countOf(q)),
         builder: (_, snap) => Column(children: [
           Text(snap.hasData ? fmtCount(snap.data!) : '…',
-              style: const TextStyle(
+              style: TextStyle(
                   color: textMain, fontSize: 20, fontWeight: FontWeight.w900)),
-          Text(label, style: const TextStyle(color: textDim, fontSize: 12)),
+          Text(label, style: TextStyle(color: textDim, fontSize: 12)),
         ]),
       ),
     );
@@ -685,9 +685,9 @@ class _AdminUserDetailPageState extends State<AdminUserDetailPage> {
             backgroundColor: bg,
             elevation: 0,
             leading: IconButton(
-                icon: const Icon(CupertinoIcons.back, color: textMain),
+                icon: Icon(CupertinoIcons.back, color: textMain),
                 onPressed: () => Navigator.pop(context)),
-            title: const Text('User detail',
+            title: Text('User detail',
                 style:
                     TextStyle(color: textMain, fontWeight: FontWeight.w900)),
           ),
@@ -701,12 +701,12 @@ class _AdminUserDetailPageState extends State<AdminUserDetailPage> {
                   NameWithBadge(user: u, fontSize: 22),
                   const SizedBox(height: 4),
                   Text('@${u.username} • ${u.role}',
-                      style: const TextStyle(color: textDim)),
+                      style: TextStyle(color: textDim)),
                   if (u.bio.isNotEmpty)...[
                     const SizedBox(height: 8),
                     Text(u.bio,
                         textAlign: TextAlign.center,
-                        style: const TextStyle(color: textMain, height: 1.4)),
+                        style: TextStyle(color: textMain, height: 1.4)),
                   ],
                   const SizedBox(height: 16),
                   Row(children: [
@@ -1313,7 +1313,7 @@ class _AdminUserDetailPageState extends State<AdminUserDetailPage> {
         decoration: BoxDecoration(
             color: card2, borderRadius: BorderRadius.circular(16)),
         child: Text(s,
-            style: const TextStyle(color: textDim, fontSize: 12)),
+            style: TextStyle(color: textDim, fontSize: 12)),
       );
 }
 
@@ -1372,7 +1372,7 @@ class _AdminContentPageState extends State<AdminContentPage> {
               width: 54,
               height: 54,
               color: card2,
-              child: const Icon(CupertinoIcons.photo, color: textDim))),
+              child: Icon(CupertinoIcons.photo, color: textDim))),
     );
   }
 
@@ -1392,7 +1392,7 @@ class _AdminContentPageState extends State<AdminContentPage> {
               Text(title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                       color: textMain,
                       fontWeight: FontWeight.w700,
                       fontSize: 15)),
@@ -1400,7 +1400,7 @@ class _AdminContentPageState extends State<AdminContentPage> {
               Text(subtitle,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: textDim, fontSize: 12.5)),
+                  style: TextStyle(color: textDim, fontSize: 12.5)),
             ]),
           ),
           if (onEdit != null)
@@ -1425,9 +1425,9 @@ class _AdminContentPageState extends State<AdminContentPage> {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-            icon: const Icon(CupertinoIcons.back, color: textMain),
+            icon: Icon(CupertinoIcons.back, color: textMain),
             onPressed: () => Navigator.pop(context)),
-        title: const Text('Content moderation',
+        title: Text('Content moderation',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w900)),
       ),
       body: Column(children: [
@@ -1435,7 +1435,7 @@ class _AdminContentPageState extends State<AdminContentPage> {
           padding: const EdgeInsets.fromLTRB(18, 6, 18, 10),
           child: TextField(
             onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
-            style: const TextStyle(color: textMain),
+            style: TextStyle(color: textMain),
             decoration:
                 inputDeco('Search content', CupertinoIcons.search),
           ),
@@ -1461,7 +1461,7 @@ class _AdminContentPageState extends State<AdminContentPage> {
                             : null,
                         color: tab == i ? null : card,
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: const Color(0xFF2A3260)),
+                        border: Border.all(color: lumiBorder),
                       ),
                       child: Text(tabs[i],
                           style: TextStyle(
@@ -1726,9 +1726,9 @@ class _AdminQueuesPageState extends State<AdminQueuesPage> {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-            icon: const Icon(CupertinoIcons.back, color: textMain),
+            icon: Icon(CupertinoIcons.back, color: textMain),
             onPressed: () => Navigator.pop(context)),
-        title: const Text('Review queues',
+        title: Text('Review queues',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w900)),
       ),
       body: Column(children: [
@@ -1753,7 +1753,7 @@ class _AdminQueuesPageState extends State<AdminQueuesPage> {
                             : null,
                         color: tab == i ? null : card,
                         borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: const Color(0xFF2A3260)),
+                        border: Border.all(color: lumiBorder),
                       ),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         Text(tabs[i],
@@ -1813,11 +1813,11 @@ class AdminAppealsSection extends StatelessWidget {
                     children: [
                       Text(
                          '${d.data()['name'] ?? ''} (@${d.data()['username'] ?? ''})',
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: textMain, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 6),
                       Text((d.data()['text'] ?? '').toString(),
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: textDim, height: 1.45)),
                       const SizedBox(height: 14),
                       Row(children: [
@@ -1900,7 +1900,7 @@ class AdminAppControl extends StatelessWidget {
             toggle('Maintenance mode', 'Block non-admin users', 'maintenance'),
             toggle('Force update', 'Users must update to continue',
                'forceUpdate'),
-            const Divider(color: Color(0xFF232B4D)),
+            Divider(color: lumiBorder),
             toggle('Stories enabled', 'Story upload & viewing', 'flagStories',
                 def: true),
             toggle('Posts enabled', 'Feed posts & reels', 'flagPosts',
@@ -1908,7 +1908,7 @@ class AdminAppControl extends StatelessWidget {
             toggle('Calls enabled', 'Audio calls', 'flagCalls', def: true),
             toggle('Signups enabled', 'New account creation', 'flagSignup',
                 def: true),
-            const Divider(color: Color(0xFF232B4D)),
+            Divider(color: lumiBorder),
             MenuRow(
                 icon: CupertinoIcons.arrow_down_circle_fill,
                 title: 'Update settings',
@@ -2095,13 +2095,13 @@ class _AdminStoragePageState extends State<AdminStoragePage> {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-            icon: const Icon(CupertinoIcons.back, color: textMain),
+            icon: Icon(CupertinoIcons.back, color: textMain),
             onPressed: () => Navigator.pop(context)),
-        title: const Text('Cloudflare storage',
+        title: Text('Cloudflare storage',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w900)),
         actions: [
           IconButton(
-              icon: const Icon(CupertinoIcons.refresh, color: textMain),
+              icon: Icon(CupertinoIcons.refresh, color: textMain),
               onPressed: () => _load(reset: true)),
         ],
       ),
@@ -2154,7 +2154,7 @@ class _AdminStoragePageState extends State<AdminStoragePage> {
                                 color: prefix == p ? null : card,
                                 borderRadius: BorderRadius.circular(20),
                                 border: Border.all(
-                                    color: const Color(0xFF2A3260)),
+                                    color: lumiBorder),
                               ),
                               child: Text(p.isEmpty ? 'All files' : 'Uploads',
                                   style: TextStyle(
@@ -2193,14 +2193,14 @@ class _AdminStoragePageState extends State<AdminStoragePage> {
                                     Text((o['key'] ?? '').toString(),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                             color: textMain,
                                             fontWeight: FontWeight.w700,
                                             fontSize: 13.5)),
                                     const SizedBox(height: 2),
                                     Text(
                                        '${fmtBytes((o['size'] as num?) ?? 0)} • ${(o['contentType'] ?? '').toString()}',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                             color: textDim, fontSize: 12)),
                                   ]),
                             ),
@@ -2240,7 +2240,7 @@ class _AdminStoragePageState extends State<AdminStoragePage> {
                 width: 54,
                 height: 54,
                 color: card2,
-                child: const Icon(CupertinoIcons.photo, color: textDim))),
+                child: Icon(CupertinoIcons.photo, color: textDim))),
       );
     }
     return Container(
@@ -2273,9 +2273,9 @@ class AdminLogPage extends StatelessWidget {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-            icon: const Icon(CupertinoIcons.back, color: textMain),
+            icon: Icon(CupertinoIcons.back, color: textMain),
             onPressed: () => Navigator.pop(context)),
-        title: const Text('Activity log',
+        title: Text('Activity log',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w900)),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -2323,21 +2323,21 @@ class AdminLogPage extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text((d.data()['action'] ?? '').toString(),
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       color: textMain,
                                       fontWeight: FontWeight.w800)),
                               Text(
                                  '${d.data()['adminName'] ?? ''} • ${d.data()['target'] ?? ''}',
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                       color: textDim, fontSize: 12.5)),
                             ]),
                       ),
                       Text(
                           relativeTime(
                               d.data()['createdAt'] as Timestamp?),
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: textDim, fontSize: 12)),
                     ]),
                   ),

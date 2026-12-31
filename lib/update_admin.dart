@@ -279,7 +279,7 @@ class _AdminUpdatePageState extends State<AdminUpdatePage> {
           TextField(
             controller: codeC,
             keyboardType: TextInputType.number,
-            style: const TextStyle(color: textMain),
+            style: TextStyle(color: textMain),
             decoration: inputDeco(
                 detectedCode != null
                     ? 'Version code (auto-detected)'
@@ -289,7 +289,7 @@ class _AdminUpdatePageState extends State<AdminUpdatePage> {
           const SizedBox(height: 12),
           TextField(
             controller: vNameC,
-            style: const TextStyle(color: textMain),
+            style: TextStyle(color: textMain),
             decoration: inputDeco('Version name (e.g. 1.13.0)',
                 CupertinoIcons.tag_fill),
           ),
@@ -542,7 +542,7 @@ class _AdminUpdatePageState extends State<AdminUpdatePage> {
         child: TextField(
           controller: c,
           keyboardType: type,
-          style: const TextStyle(color: textMain),
+          style: TextStyle(color: textMain),
           decoration: inputDeco(label, icon),
         ),
       );
@@ -555,10 +555,10 @@ class _AdminUpdatePageState extends State<AdminUpdatePage> {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
+          icon: Icon(CupertinoIcons.back, color: textMain),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('App update',
+        title: Text('App update',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w900)),
       ),
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
@@ -587,7 +587,7 @@ class _AdminUpdatePageState extends State<AdminUpdatePage> {
                             latest > 0
                                 ? 'Published update: v${(cfg['latestVersionName'] ?? '').toString().isEmpty ? latest : cfg['latestVersionName']} ($latest)'
                                 : 'No update published yet',
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: textMain,
                                 fontSize: 16.5,
                                 fontWeight: FontWeight.w900),
@@ -621,10 +621,10 @@ class _AdminUpdatePageState extends State<AdminUpdatePage> {
                         '${size > 0 ? 'Size: ${fmtBytes(size)}\n' : ''}'
                         'Source: ${(cfg['updateSource'] ?? 'manual').toString()}\n'
                         '${url.isEmpty ? 'No APK link set.' : url}',
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: textDim, fontSize: 13, height: 1.5),
                       ),
-                      const Divider(color: Color(0xFF232B4D), height: 26),
+                      Divider(color: lumiBorder, height: 26),
                       MenuRow(
                         icon: CupertinoIcons.eye_fill,
                         title: 'Update published',
@@ -655,13 +655,13 @@ class _AdminUpdatePageState extends State<AdminUpdatePage> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Upload APK from this phone',
+                      Text('Upload APK from this phone',
                           style: TextStyle(
                               color: textMain,
                               fontSize: 16.5,
                               fontWeight: FontWeight.w900)),
                       const SizedBox(height: 6),
-                      const Text(
+                      Text(
                           'Pick the APK file — version is read from the file, '
                           'it uploads to Cloudflare and publishes automatically.',
                           style: TextStyle(
@@ -679,14 +679,14 @@ class _AdminUpdatePageState extends State<AdminUpdatePage> {
                         ),
                         const SizedBox(height: 8),
                         Text(status,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: textMain,
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700)),
                       ] else if (status.isNotEmpty) ...[
                         const SizedBox(height: 12),
                         Text(status,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: textDim, fontSize: 13)),
                       ],
                       const SizedBox(height: 16),
@@ -700,13 +700,13 @@ class _AdminUpdatePageState extends State<AdminUpdatePage> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Publish from a link',
+                      Text('Publish from a link',
                           style: TextStyle(
                               color: textMain,
                               fontSize: 16.5,
                               fontWeight: FontWeight.w900)),
                       const SizedBox(height: 6),
-                      const Text(
+                      Text(
                           'Paste a direct .apk link. Size and version are '
                           'fetched automatically, then you confirm.',
                           style: TextStyle(
@@ -718,7 +718,7 @@ class _AdminUpdatePageState extends State<AdminUpdatePage> {
                           padding: const EdgeInsets.only(bottom: 12),
                           child: Text(
                               '$linkFileName${linkSize != null ? ' • ${fmtBytes(linkSize!)}' : ''}',
-                              style: const TextStyle(
+                              style: TextStyle(
                                   color: textDim, fontSize: 13)),
                         ),
                       lumiActionBtn(
@@ -731,7 +731,7 @@ class _AdminUpdatePageState extends State<AdminUpdatePage> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Manual settings',
+                      Text('Manual settings',
                           style: TextStyle(
                               color: textMain,
                               fontSize: 16.5,

@@ -26,7 +26,7 @@ class _SearchPageState extends State<SearchPage> {
             padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
             child: TextField(
               onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
-              style: const TextStyle(color: textMain),
+              style: TextStyle(color: textMain),
               decoration: inputDeco('Search by name or username',
                   CupertinoIcons.search),
             ),
@@ -70,7 +70,7 @@ class _SearchPageState extends State<SearchPage> {
                       leading: Avatar(user: u, size: 52),
                       title: NameWithBadge(user: u, fontSize: 16.5),
                       subtitle: Text('@${u.username}',
-                          style: const TextStyle(color: textDim)),
+                          style: TextStyle(color: textDim)),
                       trailing: IconButton(
                         icon: const Icon(CupertinoIcons.chat_bubble_2,
                             color: purple),
@@ -451,8 +451,9 @@ class _ChatPageState extends State<ChatPage> {
                 ((conv['nicknames'] as Map?)?[me.uid] ?? '').toString();
             final theyTyping =
                 ((conv['typing'] as Map?)?[other.uid]) == true;
-            final themeColor =
-                Color((conv['themeColor'] as num?)?.toInt() ?? 0xFF151A2E);
+            final themeColor = conv['themeColor'] == null
+                ? bg
+                : Color((conv['themeColor'] as num).toInt());
             final pinned = List<String>.from(conv['pinnedBy'] ?? const [])
                .contains(me.uid);
             final mutedChat = List<String>.from(conv['mutedBy'] ?? const [])
@@ -472,7 +473,7 @@ class _ChatPageState extends State<ChatPage> {
                 backgroundColor: themeColor,
                 elevation: 0,
                 leading: IconButton(
-                  icon: const Icon(CupertinoIcons.back, color: textMain),
+                  icon: Icon(CupertinoIcons.back, color: textMain),
                   onPressed: () => Navigator.pop(context),
                 ),
                 titleSpacing: 0,
@@ -543,7 +544,7 @@ class _ChatPageState extends State<ChatPage> {
                     onPressed: () => startAudioCall(context, me, other),
                   ),
                   IconButton(
-                    icon: const Icon(CupertinoIcons.info_circle,
+                    icon: Icon(CupertinoIcons.info_circle,
                         color: textMain),
                     tooltip: 'Chat info',
                     onPressed: () => Navigator.push(
@@ -558,7 +559,7 @@ class _ChatPageState extends State<ChatPage> {
                     builder: (context, bs) {
                       final iBlocked = bs.data ?? false;
                       return PopupMenuButton<String>(
-                        icon: const Icon(Icons.more_vert, color: textMain),
+                        icon: Icon(Icons.more_vert, color: textMain),
                         color: card2,
                         onSelected: (v) async {
                           if (v == 'info') {
@@ -604,7 +605,7 @@ class _ChatPageState extends State<ChatPage> {
                             }
                           } else if (v == 'theme') {
                             final colors = <int>[
-                              0xFF151A2E, 0xFF3B0764, 0xFF500724,
+                              0xFFF7F3FF, 0xFFEFE7FF, 0xFF151A2E, 0xFF3B0764, 0xFF500724,
                               0xFF052E16, 0xFF082F49, 0xFF451A03,
                               0xFF111827, 0xFF4A044E,
                             ];
@@ -621,7 +622,7 @@ class _ChatPageState extends State<ChatPage> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.start,
                                     children: [
-                                      const Text('Chat theme',
+                                      Text('Chat theme',
                                           style: TextStyle(
                                               color: textMain,
                                               fontSize: 19,
@@ -754,7 +755,7 @@ class _ChatPageState extends State<ChatPage> {
                                                   : h == 24
                                                       ? 'After 24 hours'
                                                       : 'After 7 days',
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                               color: textMain)),
                                       onTap: () =>
                                           Navigator.pop(context, h),
@@ -799,15 +800,15 @@ class _ChatPageState extends State<ChatPage> {
                           }
                         },
                         itemBuilder: (_) => [
-                          const PopupMenuItem(
+                          PopupMenuItem(
                               value: 'info',
                               child: Text('Chat info',
                                   style: TextStyle(color: textMain))),
-                          const PopupMenuItem(
+                          PopupMenuItem(
                               value: 'profile',
                               child: Text('View profile',
                                   style: TextStyle(color: textMain))),
-                          const PopupMenuItem(
+                          PopupMenuItem(
                               value: 'nickname',
                               child: Text('Set nickname',
                                   style: TextStyle(color: textMain))),
@@ -815,7 +816,7 @@ class _ChatPageState extends State<ChatPage> {
                               value: 'pin',
                               child: Text(pinned ? 'Unpin chat' : 'Pin chat',
                                   style:
-                                      const TextStyle(color: textMain))),
+                                      TextStyle(color: textMain))),
                           PopupMenuItem(
                               value: 'mute',
                               child: Text(
@@ -823,16 +824,16 @@ class _ChatPageState extends State<ChatPage> {
                                       ? 'Unmute notifications'
                                       : 'Mute notifications',
                                   style:
-                                      const TextStyle(color: textMain))),
-                          const PopupMenuItem(
+                                      TextStyle(color: textMain))),
+                          PopupMenuItem(
                               value: 'theme',
                               child: Text('Chat theme',
                                   style: TextStyle(color: textMain))),
-                          const PopupMenuItem(
+                          PopupMenuItem(
                               value: 'wallpaper',
                               child: Text('Chat wallpaper (photo)',
                                   style: TextStyle(color: textMain))),
-                          const PopupMenuItem(
+                          PopupMenuItem(
                               value: 'mail',
                               child: Text('Send mail',
                                   style: TextStyle(color: textMain))),
@@ -843,7 +844,7 @@ class _ChatPageState extends State<ChatPage> {
                                       ? 'Turn off vanish mode'
                                       : 'Vanish mode',
                                   style:
-                                      const TextStyle(color: textMain))),
+                                      TextStyle(color: textMain))),
                           PopupMenuItem(
                               value: 'lock',
                               child: Text(
@@ -851,24 +852,24 @@ class _ChatPageState extends State<ChatPage> {
                                       ? 'Remove chat lock'
                                       : 'Lock chat',
                                   style:
-                                      const TextStyle(color: textMain))),
-                          const PopupMenuItem(
+                                      TextStyle(color: textMain))),
+                          PopupMenuItem(
                               value: 'search',
                               child: Text('Search in chat',
                                   style: TextStyle(color: textMain))),
-                          const PopupMenuItem(
+                          PopupMenuItem(
                               value: 'export',
                               child: Text('Export chat (copy)',
                                   style: TextStyle(color: textMain))),
-                          const PopupMenuItem(
+                          PopupMenuItem(
                               value: 'schedule',
                               child: Text('Schedule message',
                                   style: TextStyle(color: textMain))),
-                          const PopupMenuItem(
+                          PopupMenuItem(
                               value: 'disappear',
                               child: Text('Disappearing messages',
                                   style: TextStyle(color: textMain))),
-                          const PopupMenuItem(
+                          PopupMenuItem(
                               value: 'report',
                               child: Text('Report user',
                                   style: TextStyle(color: textMain))),
@@ -891,7 +892,7 @@ class _ChatPageState extends State<ChatPage> {
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(
                         horizontal: 16, vertical: 10),
-                    color: const Color(0xFF1C2340),
+                    color: card2,
                     child: Row(children: [
                       Icon(CupertinoIcons.pin_fill,
                           color: accentColors.$1, size: 17),
@@ -901,7 +902,7 @@ class _ChatPageState extends State<ChatPage> {
                            'Pinned: ${conv['pinnedText']}',
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                                 color: textMain,
                                 fontSize: 13,
                                 fontWeight: FontWeight.w600)),
@@ -909,7 +910,7 @@ class _ChatPageState extends State<ChatPage> {
                       GestureDetector(
                         onTap: () => convRef.set(
                             {'pinnedText': ''}, SetOptions(merge: true)),
-                        child: const Icon(CupertinoIcons.xmark,
+                        child: Icon(CupertinoIcons.xmark,
                             color: textDim, size: 17),
                       ),
                     ]),
@@ -940,7 +941,7 @@ class _ChatPageState extends State<ChatPage> {
                     decoration: BoxDecoration(
                         color: card,
                         borderRadius: BorderRadius.circular(18),
-                        border: Border.all(color: const Color(0xFF2A3358))),
+                        border: Border.all(color: lumiBorder)),
                     child: conv['requestedBy'] == me.uid
                         ? Row(children: [
                             const Icon(CupertinoIcons.tray_fill,
@@ -949,7 +950,7 @@ class _ChatPageState extends State<ChatPage> {
                             Expanded(
                               child: Text(
                                   'Request sent. ${other.name} can accept to chat and call with you.',
-                                  style: const TextStyle(color: textDim)),
+                                  style: TextStyle(color: textDim)),
                             ),
                           ])
                         : Column(
@@ -962,7 +963,7 @@ class _ChatPageState extends State<ChatPage> {
                                 Expanded(
                                   child: Text(
                                       '${other.name} wants to message you. Accept to chat, voice and call.',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                           color: textMain,
                                           fontWeight: FontWeight.w600)),
                                 ),
@@ -988,7 +989,7 @@ class _ChatPageState extends State<ChatPage> {
                                           color: card2,
                                           borderRadius:
                                               BorderRadius.circular(18)),
-                                      child: const Text('Decline',
+                                      child: Text('Decline',
                                           style: TextStyle(
                                               color: textMain,
                                               fontWeight: FontWeight.w700)),
@@ -1007,7 +1008,9 @@ class _ChatPageState extends State<ChatPage> {
                                     height: 54,
                                     alignment: Alignment.center,
                                     decoration: BoxDecoration(
-                                        color: const Color(0xFF3A1626),
+                                        color: lumiDark
+                                            ? const Color(0xFF3A1626)
+                                            : const Color(0xFFFFE3E3),
                                         borderRadius:
                                             BorderRadius.circular(18)),
                                     child: const Icon(CupertinoIcons.nosign,
@@ -1153,11 +1156,11 @@ class _ChatPageState extends State<ChatPage> {
                                       : 'Attachment',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: textDim)),
+                                  style: TextStyle(color: textDim)),
                             ]),
                       ),
                       IconButton(
-                        icon: const Icon(CupertinoIcons.xmark,
+                        icon: Icon(CupertinoIcons.xmark,
                             color: textDim, size: 18),
                         onPressed: () => setState(() {
                           replyData = null;
@@ -1180,7 +1183,7 @@ class _ChatPageState extends State<ChatPage> {
                               color: card,
                               borderRadius: BorderRadius.circular(18),
                               border: Border.all(
-                                  color: const Color(0xFF2A3358))),
+                                  color: lumiBorder)),
                           child: Row(children: [
                             const Icon(CupertinoIcons.nosign,
                                 color: Color(0xFFFF6B6B), size: 20),
@@ -1190,7 +1193,7 @@ class _ChatPageState extends State<ChatPage> {
                                   iBlocked
                                       ? 'You blocked ${other.name}. Unblock to message.'
                                       : 'This account is unavailable.',
-                                  style: const TextStyle(color: textDim)),
+                                  style: TextStyle(color: textDim)),
                             ),
                             if (iBlocked)
                               TextButton(
@@ -1214,7 +1217,7 @@ class _ChatPageState extends State<ChatPage> {
                             color: card,
                             borderRadius: BorderRadius.circular(28),
                             border: Border.all(
-                                color: const Color(0xFF2A3358)),
+                                color: lumiBorder),
                           ),
                           padding: const EdgeInsets.symmetric(
                               horizontal: 4, vertical: 2),
@@ -1241,10 +1244,10 @@ class _ChatPageState extends State<ChatPage> {
                                       prefBool('enterToSend', def: false)
                                           ? (_) => _send()
                                           : null,
-                                  style: const TextStyle(color: textMain),
+                                  style: TextStyle(color: textMain),
                                   minLines: 1,
                                   maxLines: 4,
-                                  decoration: const InputDecoration(
+                                  decoration: InputDecoration(
                                     hintText: 'Message...',
                                     hintStyle: TextStyle(color: textDim),
                                     border: InputBorder.none,
@@ -1289,12 +1292,12 @@ class _ChatPageState extends State<ChatPage> {
                                             child: CircularProgressIndicator(
                                                 color: purple,
                                                 strokeWidth: 2.5))
-                                        : const Icon(CupertinoIcons.photo,
+                                        : Icon(CupertinoIcons.photo,
                                             color: textMain, size: 25),
                                   ),
                                 ),
                                 IconButton(
-                                  icon: const Icon(CupertinoIcons.smiley,
+                                  icon: Icon(CupertinoIcons.smiley,
                                       color: textMain, size: 25),
                                   tooltip: 'Stickers',
                                   onPressed: () async {
@@ -1306,7 +1309,7 @@ class _ChatPageState extends State<ChatPage> {
                                   },
                                 ),
                                 IconButton(
-                                  icon: const Icon(CupertinoIcons.heart,
+                                  icon: Icon(CupertinoIcons.heart,
                                       color: textMain, size: 24),
                                   tooltip: 'Like',
                                   onPressed: () => _send(sticker: '\u2764\uFE0F'),

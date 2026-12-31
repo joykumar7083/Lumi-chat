@@ -90,13 +90,25 @@ const String r2UploadEndpoint =
 const String r2PublicBase =
    'https://pub-6e969b7e65194142ba95b4a1f7cb1f72.r2.dev';
 
-const Color bg = Color(0xFF0B0E1A);
-const Color card = Color(0xFF151A2E);
-const Color card2 = Color(0xFF1C2340);
+// Soft Violet design tokens (v1.21). Default is the light violet-white
+// look from the approved mockup; turning on AMOLED in Settings flips
+// every token to the previous dark palette, so the setting keeps
+// working as a full dark theme instead of only a black scaffold.
 const Color purple = Color(0xFF8B5CF6);
 const Color purple2 = Color(0xFF6D28D9);
-const Color textMain = Color(0xFFF4F6FF);
-const Color textDim = Color(0xFF9AA3C7);
+bool get lumiDark => prefBool('amoled', def: false);
+Color get bg =>
+    lumiDark ? const Color(0xFF000000) : const Color(0xFFF7F3FF);
+Color get card =>
+    lumiDark ? const Color(0xFF151A2E) : const Color(0xFFFFFFFF);
+Color get card2 =>
+    lumiDark ? const Color(0xFF1C2340) : const Color(0xFFEFE7FF);
+Color get textMain =>
+    lumiDark ? const Color(0xFFF4F6FF) : const Color(0xFF34245C);
+Color get textDim =>
+    lumiDark ? const Color(0xFF9AA3C7) : const Color(0xFF8A76B8);
+Color get lumiBorder =>
+    lumiDark ? const Color(0xFF232B4D) : const Color(0xFFE9E2FF);
 
 FirebaseFirestore get db => FirebaseFirestore.instance;
 FirebaseAuth get auth => FirebaseAuth.instance;
@@ -222,13 +234,86 @@ class LumiApp extends StatelessWidget {
         title: 'Lumi Chat',
         debugShowCheckedModeBanner: false,
         theme: ThemeData(
-          brightness: Brightness.dark,
-          scaffoldBackgroundColor:
-              prefBool('amoled', def: false) ? Colors.black : bg,
-          colorScheme: ColorScheme.dark(
+          brightness: lumiDark ? Brightness.dark : Brightness.light,
+          scaffoldBackgroundColor: bg,
+          colorScheme: ColorScheme(
+            brightness: lumiDark ? Brightness.dark : Brightness.light,
             primary: accentColors.$1,
+            onPrimary: Colors.white,
+            secondary: accentColors.$2,
+            onSecondary: Colors.white,
+            error: const Color(0xFFFF3B30),
+            onError: Colors.white,
             surface: card,
+            onSurface: textMain,
           ),
+          appBarTheme: AppBarThemeData(
+            backgroundColor: bg,
+            foregroundColor: textMain,
+            elevation: 0,
+            scrolledUnderElevation: 0,
+            titleTextStyle: TextStyle(
+                color: textMain,
+                fontSize: 19,
+                fontWeight: FontWeight.w900),
+          ),
+          cardTheme: CardThemeData(
+            color: card,
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+                side: BorderSide(color: lumiBorder)),
+          ),
+          dialogTheme: DialogThemeData(
+            backgroundColor: card,
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(28)),
+            titleTextStyle: TextStyle(
+                color: textMain,
+                fontSize: 18,
+                fontWeight: FontWeight.w900),
+            contentTextStyle: TextStyle(color: textDim, height: 1.45),
+          ),
+          bottomSheetTheme: BottomSheetThemeData(
+            backgroundColor: card,
+            shape: const RoundedRectangleBorder(
+                borderRadius:
+                    BorderRadius.vertical(top: Radius.circular(32))),
+          ),
+          inputDecorationTheme: InputDecorationThemeData(
+            filled: true,
+            fillColor: card,
+            hintStyle: TextStyle(color: textDim),
+            labelStyle: TextStyle(color: textDim),
+            border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(18),
+                borderSide: BorderSide(color: lumiBorder)),
+            enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(18),
+                borderSide: BorderSide(color: lumiBorder)),
+            focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(18),
+                borderSide:
+                    BorderSide(color: accentColors.$1, width: 1.4)),
+          ),
+          switchTheme: SwitchThemeData(
+            thumbColor: const WidgetStatePropertyAll(Colors.white),
+            trackColor: WidgetStateProperty.resolveWith((states) =>
+                states.contains(WidgetState.selected)
+                    ? accentColors.$1
+                    : card2),
+          ),
+          chipTheme: ChipThemeData(
+            backgroundColor: card2,
+            selectedColor: accentColors.$1,
+            labelStyle: TextStyle(color: textMain),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(99),
+                side: BorderSide(color: lumiBorder)),
+          ),
+          dividerColor: lumiBorder,
+          progressIndicatorTheme:
+              ProgressIndicatorThemeData(color: accentColors.$1),
           useMaterial3: true,
         ),
         builder: (context, child) => MediaQuery(
@@ -924,7 +1009,7 @@ class ImageViewerPage extends StatelessWidget {
                     padding: EdgeInsets.all(40),
                     child: CircularProgressIndicator(color: purple),
                   ),
-            errorBuilder: (_, __, ___) => const Icon(CupertinoIcons.photo,
+            errorBuilder: (_, __, ___) => Icon(CupertinoIcons.photo,
                 color: textDim, size: 64),
           ),
         ),
@@ -945,7 +1030,7 @@ void showToast(BuildContext context, String msg, {bool error = false}) {
               color: error ? const Color(0xFFFF6B6B) : const Color(0xFF34D399),
               size: 20),
           const SizedBox(width: 10),
-          Expanded(child: Text(msg, style: const TextStyle(color: textMain))),
+          Expanded(child: Text(msg, style: TextStyle(color: textMain))),
         ],
       ),
       backgroundColor: card2,
@@ -1049,7 +1134,7 @@ class Avatar extends StatelessWidget {
           height: size,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            gradient: const LinearGradient(colors: [purple, Color(0xFFEC4899)]),
+            gradient: const LinearGradient(colors: [purple, purple2]),
             image: user.photoUrl.isNotEmpty
                 ? DecorationImage(
                     image: NetworkImage(user.photoUrl), fit: BoxFit.cover)
@@ -1146,7 +1231,7 @@ class NameWithBadge extends StatelessWidget {
 
 InputDecoration inputDeco(String label, IconData icon) => InputDecoration(
       labelText: label,
-      labelStyle: const TextStyle(color: textDim),
+      labelStyle: TextStyle(color: textDim),
       prefixIcon: Icon(icon, color: purple, size: 20),
       filled: true,
       fillColor: card,
@@ -1155,7 +1240,7 @@ InputDecoration inputDeco(String label, IconData icon) => InputDecoration(
           borderSide: BorderSide.none),
       enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
-          borderSide: const BorderSide(color: Color(0xFF232B4D))),
+          borderSide: BorderSide(color: lumiBorder)),
       focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(18),
           borderSide: const BorderSide(color: purple, width: 1.4)),
@@ -1509,23 +1594,23 @@ class _CompleteProfilePageState extends State<CompleteProfilePage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 40),
-              const Text('Complete your profile',
+              Text('Complete your profile',
                   style: TextStyle(
                       fontSize: 30,
                       fontWeight: FontWeight.w800,
                       color: textMain)),
               const SizedBox(height: 8),
-              const Text('Your account is ready. Now choose your name and username.',
+              Text('Your account is ready. Now choose your name and username.',
                   style: TextStyle(color: textDim)),
               const SizedBox(height: 28),
               TextField(
                   controller: nameC,
-                  style: const TextStyle(color: textMain),
+                  style: TextStyle(color: textMain),
                   decoration: inputDeco('Full name', CupertinoIcons.person)),
               const SizedBox(height: 16),
               TextField(
                   controller: userC,
-                  style: const TextStyle(color: textMain),
+                  style: TextStyle(color: textMain),
                   decoration: inputDeco('Username', CupertinoIcons.at)),
               const SizedBox(height: 24),
               GradientButton(
@@ -1559,7 +1644,7 @@ class MaintenancePage extends StatelessWidget {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             const Icon(CupertinoIcons.wrench_fill, size: 72, color: purple),
             const SizedBox(height: 20),
-            const Text('Maintenance',
+            Text('Maintenance',
                 style: TextStyle(
                     fontSize: 26,
                     fontWeight: FontWeight.w800,
@@ -1567,7 +1652,7 @@ class MaintenancePage extends StatelessWidget {
             const SizedBox(height: 10),
             Text(message,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: textDim, height: 1.5)),
+                style: TextStyle(color: textDim, height: 1.5)),
           ]),
         ),
       ),
@@ -1688,7 +1773,7 @@ class _UpdatePageState extends State<UpdatePage> {
                   size: 50, color: Colors.white),
             ),
             const SizedBox(height: 24),
-            const Text('Update available',
+            Text('Update available',
                 style: TextStyle(
                     fontSize: 27,
                     fontWeight: FontWeight.w900,
@@ -1696,7 +1781,7 @@ class _UpdatePageState extends State<UpdatePage> {
             const SizedBox(height: 10),
             Text(widget.message,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: textDim, height: 1.5)),
+                style: TextStyle(color: textDim, height: 1.5)),
             if (p != null)...[
               const SizedBox(height: 26),
               Row(children: [
@@ -1721,7 +1806,7 @@ class _UpdatePageState extends State<UpdatePage> {
               ]),
               const SizedBox(height: 10),
               Text(status,
-                  style: const TextStyle(color: textDim, fontSize: 13)),
+                  style: TextStyle(color: textDim, fontSize: 13)),
             ],
             const SizedBox(height: 26),
             GradientButton(
@@ -1736,7 +1821,7 @@ class _UpdatePageState extends State<UpdatePage> {
               const SizedBox(height: 12),
               TextButton(
                   onPressed: widget.onLater,
-                  child: const Text('Later',
+                  child: Text('Later',
                       style: TextStyle(color: textDim))),
             ],
           ]),
@@ -1800,7 +1885,7 @@ class _BannedPageState extends State<BannedPage> {
                   size: 72, color: Color(0xFFFF6B6B)),
             ),
             const SizedBox(height: 20),
-            const Center(
+            Center(
               child: Text('Account banned',
                   style: TextStyle(
                       fontSize: 24,
@@ -1808,7 +1893,7 @@ class _BannedPageState extends State<BannedPage> {
                       color: textMain)),
             ),
             const SizedBox(height: 10),
-            const Text('Your account has been banned by an admin.',
+            Text('Your account has been banned by an admin.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: textDim, height: 1.5)),
             if (me.banReason.isNotEmpty)...[
@@ -1820,14 +1905,14 @@ class _BannedPageState extends State<BannedPage> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Reason',
+                      Text('Reason',
                           style: TextStyle(
                               color: textDim,
                               fontSize: 12,
                               fontWeight: FontWeight.w700)),
                       const SizedBox(height: 5),
                       Text(me.banReason,
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: textMain, height: 1.45)),
                     ]),
               ),
@@ -1842,7 +1927,7 @@ class _BannedPageState extends State<BannedPage> {
                     decoration: BoxDecoration(
                         color: card,
                         borderRadius: BorderRadius.circular(18)),
-                    child: const Row(children: [
+                    child: Row(children: [
                       Icon(CupertinoIcons.clock_fill, color: purple),
                       SizedBox(width: 10),
                       Expanded(
@@ -1856,23 +1941,23 @@ class _BannedPageState extends State<BannedPage> {
                 return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('Appeal this decision',
+                      Text('Appeal this decision',
                           style: TextStyle(
                               color: textMain,
                               fontSize: 17,
                               fontWeight: FontWeight.w800)),
                       const SizedBox(height: 6),
-                      const Text(
+                      Text(
                          'Explain why you believe this ban should be lifted.',
                           style: TextStyle(color: textDim, height: 1.45)),
                       const SizedBox(height: 14),
                       TextField(
                         controller: appealC,
                         maxLines: 5,
-                        style: const TextStyle(color: textMain),
+                        style: TextStyle(color: textMain),
                         decoration: InputDecoration(
                           hintText: 'Write your appeal...',
-                          hintStyle: const TextStyle(color: textDim),
+                          hintStyle: TextStyle(color: textDim),
                           filled: true,
                           fillColor: card,
                           border: OutlineInputBorder(
@@ -2041,11 +2126,11 @@ class _LoginPageState extends State<LoginPage> {
       body: Stack(children: [
         // Premium gradient backdrop with soft glows.
         Container(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [Color(0xFF1B1040), bg, Color(0xFF2A0A2E)],
+              colors: [card2, bg, card2],
             ),
           ),
         ),
@@ -2096,8 +2181,7 @@ class _LoginPageState extends State<LoginPage> {
                     decoration: BoxDecoration(
                       gradient: const LinearGradient(colors: [
                         purple,
-                        Color(0xFFEC4899),
-                        Color(0xFFF5C542),
+                        purple2,
                       ], begin: Alignment.topLeft, end: Alignment.bottomRight),
                       borderRadius: BorderRadius.circular(30),
                       boxShadow: [
@@ -2113,7 +2197,7 @@ class _LoginPageState extends State<LoginPage> {
                 ),
               ),
               const SizedBox(height: 22),
-              const Center(
+              Center(
                 child: Text('Lumi Chat',
                     style: TextStyle(
                         fontSize: 38,
@@ -2128,7 +2212,7 @@ class _LoginPageState extends State<LoginPage> {
                         ? 'Create your account and start glowing'
                         : 'Welcome back — your people missed you',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: textDim, fontSize: 14.5)),
+                    style: TextStyle(color: textDim, fontSize: 14.5)),
               ),
               const SizedBox(height: 30),
               // Glass card
@@ -2139,10 +2223,15 @@ class _LoginPageState extends State<LoginPage> {
                   child: Container(
                     padding: const EdgeInsets.all(22),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.055),
+                      color: card.withValues(alpha: lumiDark ? 0.55 : 0.94),
                       borderRadius: BorderRadius.circular(28),
-                      border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.12)),
+                      border: Border.all(color: lumiBorder),
+                      boxShadow: [
+                        BoxShadow(
+                            color: purple.withValues(alpha: 0.14),
+                            blurRadius: 28,
+                            offset: const Offset(0, 12)),
+                      ],
                     ),
                     child: Column(children: [
                       AnimatedSwitcher(
@@ -2154,14 +2243,14 @@ class _LoginPageState extends State<LoginPage> {
                                   TextField(
                                       controller: nameC,
                                       style:
-                                          const TextStyle(color: textMain),
+                                          TextStyle(color: textMain),
                                       decoration: inputDeco('Full name',
                                           CupertinoIcons.person)),
                                   const SizedBox(height: 14),
                                   TextField(
                                       controller: userC,
                                       style:
-                                          const TextStyle(color: textMain),
+                                          TextStyle(color: textMain),
                                       decoration: inputDeco('Username',
                                           CupertinoIcons.at)),
                                   const SizedBox(height: 14),
@@ -2173,14 +2262,14 @@ class _LoginPageState extends State<LoginPage> {
                       TextField(
                           controller: emailC,
                           keyboardType: TextInputType.emailAddress,
-                          style: const TextStyle(color: textMain),
+                          style: TextStyle(color: textMain),
                           decoration:
                               inputDeco('Email', CupertinoIcons.mail)),
                       const SizedBox(height: 14),
                       TextField(
                         controller: passC,
                         obscureText: !_showPass,
-                        style: const TextStyle(color: textMain),
+                        style: TextStyle(color: textMain),
                         decoration: inputDeco(
                                'Password', CupertinoIcons.lock)
                            .copyWith(
@@ -2209,7 +2298,7 @@ class _LoginPageState extends State<LoginPage> {
                               color: saveDevice ? purple : textDim,
                               size: 22),
                           const SizedBox(width: 10),
-                          const Expanded(
+                          Expanded(
                             child: Text(
                                 'Save this device - switch accounts '
                                 'without a password',
@@ -2237,7 +2326,7 @@ class _LoginPageState extends State<LoginPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           const SizedBox(height: 26),
-                          const Text('Saved on this device',
+                          Text('Saved on this device',
                               style: TextStyle(
                                   color: textMain,
                                   fontSize: 16,
@@ -2250,7 +2339,7 @@ class _LoginPageState extends State<LoginPage> {
                                   color: card,
                                   borderRadius: BorderRadius.circular(18),
                                   border: Border.all(
-                                      color: const Color(0xFF232B4D))),
+                                      color: lumiBorder)),
                               child: ListTile(
                                 leading: CircleAvatar(
                                   backgroundColor: card2,
@@ -2266,15 +2355,15 @@ class _LoginPageState extends State<LoginPage> {
                                 title: Text(
                                     a.name.isNotEmpty ? a.name : a.email,
                                     style:
-                                        const TextStyle(color: textMain)),
+                                        TextStyle(color: textMain)),
                                 subtitle: Text(
                                     a.username.isNotEmpty
                                         ? '@${a.username}'
                                         : a.email,
                                     style:
-                                        const TextStyle(color: textDim)),
+                                        TextStyle(color: textDim)),
                                 trailing: IconButton(
-                                  icon: const Icon(
+                                  icon: Icon(
                                       CupertinoIcons.trash_fill,
                                       color: textDim,
                                       size: 19),
@@ -2333,7 +2422,7 @@ class _LoginPageState extends State<LoginPage> {
                           text: signup
                               ? 'Already have an account? '
                               : 'New here? ',
-                          style: const TextStyle(color: textDim)),
+                          style: TextStyle(color: textDim)),
                       TextSpan(
                           text: signup ? 'Log in' : 'Sign up',
                           style: const TextStyle(
@@ -2384,7 +2473,7 @@ class ProfilePage extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Edit profile',
+            Text('Edit profile',
                 style: TextStyle(
                     fontSize: 21,
                     fontWeight: FontWeight.w800,
@@ -2392,18 +2481,18 @@ class ProfilePage extends StatelessWidget {
             const SizedBox(height: 18),
             TextField(
                 controller: nameC,
-                style: const TextStyle(color: textMain),
+                style: TextStyle(color: textMain),
                 decoration: inputDeco('Full name', CupertinoIcons.person)),
             const SizedBox(height: 12),
             TextField(
                 controller: bioC,
-                style: const TextStyle(color: textMain),
+                style: TextStyle(color: textMain),
                 decoration: inputDeco('Bio', CupertinoIcons.text_quote)),
             const SizedBox(height: 12),
             TextField(
                 controller: photoC,
                 onChanged: (_) => setSheet(() {}),
-                style: const TextStyle(color: textMain),
+                style: TextStyle(color: textMain),
                 decoration:
                     inputDeco('Photo URL (optional)', CupertinoIcons.photo)),
             const SizedBox(height: 10),
@@ -2416,7 +2505,7 @@ class ProfilePage extends StatelessWidget {
                         width: 52,
                         height: 52,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => const Icon(
+                        errorBuilder: (_, __, ___) => Icon(
                             CupertinoIcons.photo,
                             color: textDim,
                             size: 40)),
@@ -2445,7 +2534,7 @@ class ProfilePage extends StatelessWidget {
                     },
                     icon: const Icon(CupertinoIcons.photo_fill,
                         color: purple),
-                    label: const Text('Choose photo from gallery',
+                    label: Text('Choose photo from gallery',
                         style: TextStyle(color: textMain)),
                     style: OutlinedButton.styleFrom(
                       side: const BorderSide(color: purple),
@@ -2460,20 +2549,20 @@ class ProfilePage extends StatelessWidget {
             const SizedBox(height: 12),
             TextField(
                 controller: songTitleC,
-                style: const TextStyle(color: textMain),
+                style: TextStyle(color: textMain),
                 decoration: inputDeco(
                    'Profile song (title)', CupertinoIcons.music_note_2)),
             const SizedBox(height: 12),
             TextField(
                 controller: songUrlC,
-                style: const TextStyle(color: textMain),
+                style: TextStyle(color: textMain),
                 decoration: inputDeco(
                    'Song link (YouTube/Spotify)', CupertinoIcons.link)),
             const SizedBox(height: 14),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Expanded(
+                Expanded(
                   child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -2519,7 +2608,7 @@ class ProfilePage extends StatelessWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(22, 18, 22, 28),
         children: [
-          const Text('Profile',
+          Text('Profile',
               style: TextStyle(
                   fontSize: 34,
                   fontWeight: FontWeight.w800,
@@ -2531,13 +2620,13 @@ class ProfilePage extends StatelessWidget {
           const SizedBox(height: 5),
           Center(
               child: Text('@${me.username}',
-                  style: const TextStyle(color: textDim, fontSize: 15))),
+                  style: TextStyle(color: textDim, fontSize: 15))),
           if (me.bio.isNotEmpty)...[
             const SizedBox(height: 10),
             Center(
                 child: Text(me.bio,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: textMain, height: 1.45))),
+                    style: TextStyle(color: textMain, height: 1.45))),
           ],
           const SizedBox(height: 24),
           CountsRow(uid: me.uid, me: me),
@@ -2562,8 +2651,8 @@ class ProfilePage extends StatelessWidget {
                       color: card,
                       borderRadius: BorderRadius.circular(18),
                       border:
-                          Border.all(color: const Color(0xFF232B4D))),
-                  child: const Text('Share profile',
+                          Border.all(color: lumiBorder)),
+                  child: Text('Share profile',
                       style: TextStyle(
                           color: textMain, fontWeight: FontWeight.w700)),
                 ),
@@ -2582,8 +2671,8 @@ class ProfilePage extends StatelessWidget {
                       color: card,
                       borderRadius: BorderRadius.circular(18),
                       border:
-                          Border.all(color: const Color(0xFF232B4D))),
-                  child: const Row(
+                          Border.all(color: lumiBorder)),
+                  child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(CupertinoIcons.plus_app,
@@ -2611,8 +2700,8 @@ class ProfilePage extends StatelessWidget {
                       color: card,
                       borderRadius: BorderRadius.circular(18),
                       border:
-                          Border.all(color: const Color(0xFF232B4D))),
-                  child: const Row(
+                          Border.all(color: lumiBorder)),
+                  child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Icon(CupertinoIcons.bookmark_fill,
@@ -2659,7 +2748,7 @@ class ProfilePage extends StatelessWidget {
           const SizedBox(height: 4),
           ScheduledPostsSection(me: me),
           const SizedBox(height: 22),
-          const Text('Posts',
+          Text('Posts',
               style: TextStyle(
                   color: textMain,
                   fontSize: 18,
@@ -2667,7 +2756,7 @@ class ProfilePage extends StatelessWidget {
           const SizedBox(height: 10),
           SizedBox(height: 420, child: PostGrid(me: me, uid: me.uid)),
           const SizedBox(height: 22),
-          const Center(
+          Center(
               child: Text('Lumi Chat v$appVersionName',
                   style: TextStyle(color: textDim, fontSize: 12))),
         ],

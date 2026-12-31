@@ -420,11 +420,11 @@ class _IncomingCallPageState extends State<IncomingCallPage> {
       canPop: false,
       child: Scaffold(
         body: Container(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Color(0xFF1B1035), bg],
+              colors: [card2, bg],
             ),
           ),
           child: SafeArea(
@@ -434,7 +434,7 @@ class _IncomingCallPageState extends State<IncomingCallPage> {
               const SizedBox(height: 22),
               NameWithBadge(user: widget.caller, fontSize: 26),
               const SizedBox(height: 8),
-              const Text('Incoming audio call...',
+              Text('Incoming audio call...',
                   style: TextStyle(color: textDim, fontSize: 16)),
               const Spacer(),
               Row(
@@ -496,11 +496,11 @@ class _CallActionButton extends StatelessWidget {
             ],
           ),
           child: Icon(icon,
-              color: active ? bg : Colors.white, size: 30),
+              color: active ? purple2 : Colors.white, size: 30),
         ),
         const SizedBox(height: 9),
         Text(label,
-            style: const TextStyle(
+            style: TextStyle(
                 color: textMain,
                 fontSize: 13.5,
                 fontWeight: FontWeight.w600)),
@@ -927,11 +927,11 @@ logText: 'ended',
       canPop: false,
       child: Scaffold(
         body: Container(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [Color(0xFF1B1035), bg],
+              colors: [card2, bg],
             ),
           ),
           child: SafeArea(
@@ -945,7 +945,7 @@ logText: 'ended',
                 _connected
                     ? callDurationLabel(_seconds)
                     : _status,
-                style: const TextStyle(color: textDim, fontSize: 16),
+                style: TextStyle(color: textDim, fontSize: 16),
               ),
               if (_muted)...[
                 const SizedBox(height: 8),
@@ -969,7 +969,7 @@ logText: 'ended',
                         ? CupertinoIcons.mic_slash_fill
                         : CupertinoIcons.mic_fill,
                     label: _muted ? 'Unmute' : 'Mute',
-                    color: card2,
+                    color: purple,
                     active: _muted,
                     onTap: _toggleMute,
                   ),
@@ -982,7 +982,7 @@ logText: 'ended',
                   _CallActionButton(
                     icon: CupertinoIcons.speaker_2_fill,
                     label: 'Speaker',
-                    color: card2,
+                    color: purple,
                     active: _speaker,
                     onTap: _toggleSpeaker,
                   ),

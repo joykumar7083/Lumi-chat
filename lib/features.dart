@@ -7,7 +7,7 @@ class FriendsPage extends StatelessWidget {
   Widget _section(String title) => Padding(
         padding: const EdgeInsets.fromLTRB(22, 20, 22, 8),
         child: Text(title,
-            style: const TextStyle(
+            style: TextStyle(
                 color: textMain, fontSize: 18, fontWeight: FontWeight.w800)),
       );
 
@@ -30,7 +30,7 @@ class FriendsPage extends StatelessWidget {
               leading: Avatar(user: u, size: 50),
               title: NameWithBadge(user: u, fontSize: 16),
               subtitle: Text('@${u.username}',
-                  style: const TextStyle(color: textDim)),
+                  style: TextStyle(color: textDim)),
               trailing: Row(mainAxisSize: MainAxisSize.min, children: actions),
               onTap: () => Navigator.push(
                 context,
@@ -68,7 +68,7 @@ class FriendsPage extends StatelessWidget {
                         padding: const EdgeInsets.fromLTRB(22, 20, 22, 8),
                         child: Row(children: [
                           Text('Friend requests (${docs.length})',
-                              style: const TextStyle(
+                              style: TextStyle(
                                   color: textMain,
                                   fontSize: 18,
                                   fontWeight: FontWeight.w800)),
@@ -100,10 +100,10 @@ class FriendsPage extends StatelessWidget {
                                           const SizedBox(height: 2),
                                           Text(
                                              '@${u.username} • ${relativeTime(d.data()['createdAt'] as Timestamp?)}',
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                   color: textDim,
                                                   fontSize: 12.5)),
-                                          const Text(
+                                          Text(
                                              'sent you a friend request',
                                               style: TextStyle(
                                                   color: textDim,
@@ -137,7 +137,7 @@ class FriendsPage extends StatelessWidget {
                                             color: card2,
                                             borderRadius:
                                                 BorderRadius.circular(18)),
-                                        child: const Text('Decline',
+                                        child: Text('Decline',
                                             style: TextStyle(
                                                 color: textMain,
                                                 fontWeight: FontWeight.w700)),
@@ -214,7 +214,7 @@ class FriendsPage extends StatelessWidget {
                           ],
                           _section('All friends (${friendIds.length})'),
                           if (friendIds.isEmpty)
-                            const Padding(
+                            Padding(
                               padding: EdgeInsets.fromLTRB(22, 6, 22, 24),
                               child: Text(
                                  'No friends yet. Send a friend request from Search.',
@@ -366,7 +366,7 @@ class EmptyState extends StatelessWidget {
           const SizedBox(height: 16),
           Text(title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                   color: textMain,
                   fontSize: 17,
                   fontWeight: FontWeight.w700)),
@@ -374,7 +374,7 @@ class EmptyState extends StatelessWidget {
             const SizedBox(height: 6),
             Text(subtitle,
                 textAlign: TextAlign.center,
-                style: const TextStyle(color: textDim, height: 1.5)),
+                style: TextStyle(color: textDim, height: 1.5)),
           ],
         ]),
       ),
@@ -465,10 +465,13 @@ class _VoiceBubbleState extends State<VoiceBubble> {
         child: Container(
           width: 40,
           height: 40,
-          decoration: const BoxDecoration(
-              color: Colors.white24, shape: BoxShape.circle),
+          decoration: BoxDecoration(
+              color: widget.mine
+                  ? Colors.white24
+                  : purple.withValues(alpha: 0.16),
+              shape: BoxShape.circle),
           child: Icon(playing ? CupertinoIcons.pause_fill : CupertinoIcons.play_fill,
-              color: Colors.white, size: 19),
+              color: widget.mine ? Colors.white : purple2, size: 19),
         ),
       ),
       const SizedBox(width: 10),
@@ -484,8 +487,10 @@ class _VoiceBubbleState extends State<VoiceBubble> {
                 margin: const EdgeInsets.symmetric(horizontal: 1.1),
                 decoration: BoxDecoration(
                   color: (i / 24) <= frac
-                      ? Colors.white
-                      : Colors.white38,
+                      ? (widget.mine ? Colors.white : purple2)
+                      : (widget.mine
+                          ? Colors.white38
+                          : purple.withValues(alpha: 0.30)),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -495,7 +500,9 @@ class _VoiceBubbleState extends State<VoiceBubble> {
         Row(mainAxisSize: MainAxisSize.min, children: [
           Text(
              '${durationLabel(pos.inSeconds)} / ${durationLabel(total.inSeconds)}',
-              style: const TextStyle(color: Colors.white70, fontSize: 11.5)),
+              style: TextStyle(
+                  color: widget.mine ? Colors.white70 : textDim,
+                  fontSize: 11.5)),
           const SizedBox(width: 10),
           GestureDetector(
             onTap: () async {
@@ -507,11 +514,13 @@ class _VoiceBubbleState extends State<VoiceBubble> {
               padding:
                   const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
               decoration: BoxDecoration(
-                  color: Colors.white24,
+                  color: widget.mine
+                      ? Colors.white24
+                      : purple.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(10)),
               child: Text('${speed}x',
-                  style: const TextStyle(
-                      color: Colors.white,
+                  style: TextStyle(
+                      color: widget.mine ? Colors.white : purple2,
                       fontSize: 11,
                       fontWeight: FontWeight.w800)),
             ),
@@ -672,8 +681,10 @@ class _VoiceRecordButtonState extends State<VoiceRecordButton> {
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
         decoration: BoxDecoration(
           color: cancelArmed
-              ? const Color(0xFF3A1626)
-              : const Color(0xFF1C2340),
+              ? (lumiDark
+                  ? const Color(0xFF3A1626)
+                  : const Color(0xFFFFE3E3))
+              : card2,
           borderRadius: BorderRadius.circular(26),
           border: Border.all(
               color: cancelArmed
@@ -1027,7 +1038,7 @@ class MessageBubble extends StatelessWidget {
           decoration: BoxDecoration(
               color: card,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFF2A3358))),
+              border: Border.all(color: lumiBorder)),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(
                 bad
@@ -1044,7 +1055,7 @@ class MessageBubble extends StatelessWidget {
             if (t != null) ...[
               const SizedBox(width: 8),
               Text(timeLabel(t),
-                  style: const TextStyle(color: textDim, fontSize: 11.5)),
+                  style: TextStyle(color: textDim, fontSize: 11.5)),
             ],
           ]),
         ),
@@ -1066,7 +1077,7 @@ class MessageBubble extends StatelessWidget {
             color: mine ? null : card2,
             border: mine
                 ? null
-                : Border.all(color: const Color(0xFF2A3358)),
+                : Border.all(color: lumiBorder),
             borderRadius: BorderRadius.only(
               topLeft: Radius.circular(prefBool('bubbleSharp', def: false) ? 8 : 20),
               topRight: Radius.circular(prefBool('bubbleSharp', def: false) ? 8 : 20),
@@ -1098,13 +1109,13 @@ class MessageBubble extends StatelessWidget {
                   ]),
                 ),
               if (deleted)
-                const Row(mainAxisSize: MainAxisSize.min, children: [
+                Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(CupertinoIcons.nosign,
-                      color: Colors.white54, size: 15),
-                  SizedBox(width: 6),
+                      color: mine ? Colors.white70 : textDim, size: 15),
+                  const SizedBox(width: 6),
                   Text('This message was deleted',
                       style: TextStyle(
-                          color: Colors.white54,
+                          color: mine ? Colors.white70 : textDim,
                           fontStyle: FontStyle.italic,
                           fontSize: 14)),
                 ])
@@ -1114,24 +1125,27 @@ class MessageBubble extends StatelessWidget {
                     margin: const EdgeInsets.only(bottom: 7),
                     padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
                     decoration: BoxDecoration(
-                      color: Colors.black26,
+                      color: mine ? Colors.black26 : card,
                       borderRadius: BorderRadius.circular(12),
-                      border: const Border(
-                          left: BorderSide(color: Colors.white70, width: 3)),
+                      border: Border(
+                          left: BorderSide(
+                              color: mine ? Colors.white70 : purple,
+                              width: 3)),
                     ),
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text((replyTo['senderName'] ?? '').toString(),
-                              style: const TextStyle(
-                                  color: Colors.white,
+                              style: TextStyle(
+                                  color: mine ? Colors.white : purple2,
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700)),
                           Text((replyTo['text'] ?? '').toString(),
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                  color: Colors.white70, fontSize: 12.5)),
+                              style: TextStyle(
+                                  color: mine ? Colors.white70 : textDim,
+                                  fontSize: 12.5)),
                         ]),
                   ),
                 if (data['type'] == 'poll')
@@ -1145,13 +1159,14 @@ class MessageBubble extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(mainAxisSize: MainAxisSize.min, children: [
-                            const Icon(CupertinoIcons.chart_bar_fill,
-                                color: Colors.white, size: 17),
+                            Icon(CupertinoIcons.chart_bar_fill,
+                                color: mine ? Colors.white : purple2,
+                                size: 17),
                             const SizedBox(width: 7),
                             Flexible(
                               child: Text((data['text'] ?? '').toString(),
-                                  style: const TextStyle(
-                                      color: Colors.white,
+                                  style: TextStyle(
+                                      color: mine ? Colors.white : textMain,
                                       fontSize: 15.5,
                                       fontWeight: FontWeight.w800)),
                             ),
@@ -1175,13 +1190,15 @@ class MessageBubble extends StatelessWidget {
                                   padding: const EdgeInsets.symmetric(
                                       horizontal: 12, vertical: 9),
                                   decoration: BoxDecoration(
-                                    color: Colors.black26,
+                                    color: mine ? Colors.black26 : card,
                                     borderRadius:
                                         BorderRadius.circular(13),
                                     border: Border.all(
                                         color: mineVote
-                                            ? Colors.white
-                                            : Colors.white24,
+                                            ? (mine ? Colors.white : purple)
+                                            : (mine
+                                                ? Colors.white24
+                                                : lumiBorder),
                                         width: mineVote ? 1.6 : 1),
                                   ),
                                   child: Column(
@@ -1191,15 +1208,19 @@ class MessageBubble extends StatelessWidget {
                                         Row(children: [
                                           Expanded(
                                               child: Text(options[i],
-                                                  style: const TextStyle(
-                                                      color: Colors.white,
+                                                  style: TextStyle(
+                                                      color: mine
+                                                          ? Colors.white
+                                                          : textMain,
                                                       fontWeight:
                                                           FontWeight
                                                              .w700))),
                                           Text(
                                              '${(frac * 100).round()}%',
-                                              style: const TextStyle(
-                                                  color: Colors.white70,
+                                              style: TextStyle(
+                                                  color: mine
+                                                      ? Colors.white70
+                                                      : textDim,
                                                   fontSize: 12,
                                                   fontWeight:
                                                       FontWeight.w700)),
@@ -1211,12 +1232,14 @@ class MessageBubble extends StatelessWidget {
                                           child: LinearProgressIndicator(
                                             value: frac,
                                             minHeight: 6,
-                                            backgroundColor:
-                                                Colors.white24,
+                                            backgroundColor: mine
+                                                ? Colors.white24
+                                                : card2,
                                             valueColor:
-                                                const AlwaysStoppedAnimation<
-                                                        Color>(
-                                                    Colors.white),
+                                                AlwaysStoppedAnimation<Color>(
+                                                    mine
+                                                        ? Colors.white
+                                                        : purple),
                                           ),
                                         ),
                                       ]),
@@ -1224,8 +1247,9 @@ class MessageBubble extends StatelessWidget {
                               );
                             }),
                           Text('$total votes • tap to vote',
-                              style: const TextStyle(
-                                  color: Colors.white70, fontSize: 11.5)),
+                              style: TextStyle(
+                                  color: mine ? Colors.white70 : textDim,
+                                  fontSize: 11.5)),
                         ]);
                   }),
                 if (data['type'] == 'sticker')
@@ -1325,7 +1349,7 @@ class MessageBubble extends StatelessWidget {
                                       child: Center(
                                           child: CircularProgressIndicator(
                                               color: purple))),
-                          errorBuilder: (_, __, ___) => const SizedBox(
+                          errorBuilder: (_, __, ___) => SizedBox(
                               width: 220,
                               height: 120,
                               child: Icon(CupertinoIcons.photo,
@@ -1346,8 +1370,10 @@ class MessageBubble extends StatelessWidget {
                     padding: EdgeInsets.only(
                         top: data['type'] == 'image' ? 7 : 0),
                     child: Text(data['text'].toString(),
-                        style: const TextStyle(
-                            color: Colors.white, fontSize: 15.5, height: 1.35)),
+                        style: TextStyle(
+                            color: mine ? Colors.white : textMain,
+                            fontSize: 15.5,
+                            height: 1.35)),
                   ),
               ],
               const SizedBox(height: 3),
@@ -1357,7 +1383,7 @@ class MessageBubble extends StatelessWidget {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                     decoration: BoxDecoration(
-                        color: Colors.black26,
+                        color: mine ? Colors.black26 : card,
                         borderRadius: BorderRadius.circular(12)),
                     child: Text(
                         reactions.values.toSet().join(' ') +
@@ -1369,8 +1395,9 @@ class MessageBubble extends StatelessWidget {
                   const SizedBox(width: 8),
                 ],
                 Text(timeLabel(data['createdAt'] as Timestamp?),
-                    style: const TextStyle(
-                        color: Colors.white60, fontSize: 10.5)),
+                    style: TextStyle(
+                        color: mine ? Colors.white70 : textDim,
+                        fontSize: 10.5)),
                 if (mine && showSeen)...[
                   const SizedBox(width: 4),
                   TickIcon(
@@ -1405,9 +1432,9 @@ class MessageBubble extends StatelessWidget {
                     ),
                   if (seenByUsers.length > 5)
                     Text('+${seenByUsers.length - 5} ',
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: textDim, fontSize: 11)),
-                  const Text('Seen',
+                  Text('Seen',
                       style: TextStyle(
                           color: textDim,
                           fontSize: 11.5,
@@ -1415,7 +1442,7 @@ class MessageBubble extends StatelessWidget {
                 ] else if (seen && otherUser != null) ...[
                   Avatar(user: otherUser!, size: 17),
                   const SizedBox(width: 5),
-                  const Text('Seen',
+                  Text('Seen',
                       style: TextStyle(
                           color: textDim,
                           fontSize: 11.5,
@@ -1436,7 +1463,7 @@ class MessageBubble extends StatelessWidget {
                               : delivered
                                   ? 'Delivered'
                                   : 'Sent',
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: textDim,
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600)),
@@ -1481,10 +1508,10 @@ class ForwardPage extends StatelessWidget {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
+          icon: Icon(CupertinoIcons.back, color: textMain),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('Forward to',
+        title: Text('Forward to',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w700)),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -1514,7 +1541,7 @@ class ForwardPage extends StatelessWidget {
                         leading: Avatar(user: byId[id]!, size: 48),
                         title: NameWithBadge(user: byId[id]!, fontSize: 16),
                         subtitle: Text('@${byId[id]!.username}',
-                            style: const TextStyle(color: textDim)),
+                            style: TextStyle(color: textDim)),
                         onTap: () async {
                           final cid = convIdFor(me.uid, id);
                           final ref =
@@ -1561,9 +1588,9 @@ class ForwardPage extends StatelessWidget {
                         size: 48,
                       ),
                       title: Text((d.data()['name'] ?? 'Group').toString(),
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: textMain, fontWeight: FontWeight.w700)),
-                      subtitle: const Text('Group',
+                      subtitle: Text('Group',
                           style: TextStyle(color: textDim)),
                       onTap: () async {
                         await d.reference
@@ -1605,11 +1632,11 @@ class UserListPage extends StatelessWidget {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
+          icon: Icon(CupertinoIcons.back, color: textMain),
           onPressed: () => Navigator.pop(context),
         ),
         title: Text(title,
-            style: const TextStyle(
+            style: TextStyle(
                 color: textMain, fontWeight: FontWeight.w700)),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -1648,7 +1675,7 @@ class UserListPage extends StatelessWidget {
                           blocked.contains(u.uid)
                               ? '@${u.username}'
                               : '@${u.username} • ${lastSeenLabel(u)}',
-                          style: const TextStyle(color: textDim)),
+                          style: TextStyle(color: textDim)),
                     ),
                     onTap: u.uid == me.uid
                         ? null
@@ -1679,10 +1706,10 @@ class BlockedUsersPage extends StatelessWidget {
         backgroundColor: bg,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(CupertinoIcons.back, color: textMain),
+          icon: Icon(CupertinoIcons.back, color: textMain),
           onPressed: () => Navigator.pop(context),
         ),
-        title: const Text('Blocked users',
+        title: Text('Blocked users',
             style: TextStyle(color: textMain, fontWeight: FontWeight.w700)),
       ),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -1718,7 +1745,7 @@ class BlockedUsersPage extends StatelessWidget {
                     leading: Avatar(user: u, size: 50),
                     title: NameWithBadge(user: u, fontSize: 16),
                     subtitle: Text('@${u.username}',
-                        style: const TextStyle(color: textDim)),
+                        style: TextStyle(color: textDim)),
                     trailing: TextButton(
                       onPressed: () async {
                         await unblockUser(me.uid, uid);
@@ -1774,7 +1801,7 @@ class StoryRow extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: 12),
           child: TextField(
               controller: c,
-              style: const TextStyle(color: textMain),
+              style: TextStyle(color: textMain),
               decoration: inputDeco(hint, icon)),
         );
     final choice = await showModalBottomSheet<String>(
@@ -1792,13 +1819,13 @@ class StoryRow extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('Add to story',
+                  Text('Add to story',
                       style: TextStyle(
                           fontSize: 21,
                           fontWeight: FontWeight.w800,
                           color: textMain)),
                   const SizedBox(height: 6),
-                  const Text('Visible for 24 hours',
+                  Text('Visible for 24 hours',
                       style: TextStyle(color: textDim)),
                   const SizedBox(height: 18),
                   field(captionC, 'Text overlay / caption (optional)',
@@ -1830,7 +1857,7 @@ class StoryRow extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Expanded(
+                      Expanded(
                           child: Text('Close friends only ',
                               style: TextStyle(
                                   color: textMain,
@@ -2094,7 +2121,7 @@ class StoryRow extends StatelessWidget {
                             ),
                           ]),
                           const SizedBox(height: 6),
-                          const Text('Your story',
+                          Text('Your story',
                               style: TextStyle(
                                   color: textDim, fontSize: 11.5)),
                         ]),
@@ -2126,7 +2153,7 @@ class StoryRow extends StatelessWidget {
                                   ),
                                   child: Container(
                                     padding: const EdgeInsets.all(2.5),
-                                    decoration: const BoxDecoration(
+                                    decoration: BoxDecoration(
                                         color: bg, shape: BoxShape.circle),
                                     child: CircleAvatar(
                                       radius: 29,
@@ -2157,7 +2184,7 @@ class StoryRow extends StatelessWidget {
                                                  .substring(0, 1)
                                                  .toUpperCase(),
                                               style: const TextStyle(
-                                                  color: Colors.white,
+                                                  color: purple2,
                                                   fontWeight: FontWeight.w700,
                                                   fontSize: 20))
                                           : null,
@@ -2176,7 +2203,7 @@ class StoryRow extends StatelessWidget {
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     textAlign: TextAlign.center,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                         color: textMain, fontSize: 11.5),
                                   ),
                                 ),

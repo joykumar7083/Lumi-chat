@@ -74,7 +74,7 @@ Future<T?> lumiDialog<T>(BuildContext context,
     useRootNavigator: true,
     barrierDismissible: true,
     barrierLabel: title,
-    barrierColor: Colors.black.withValues(alpha: 0.62),
+    barrierColor: Colors.black.withValues(alpha: lumiDark ? 0.62 : 0.38),
     transitionDuration: const Duration(milliseconds: 240),
     transitionBuilder: (_, anim, __, c) => FadeTransition(
       opacity: anim,
@@ -93,10 +93,10 @@ Future<T?> lumiDialog<T>(BuildContext context,
             constraints: const BoxConstraints(maxWidth: 460),
             padding: const EdgeInsets.fromLTRB(22, 22, 22, 18),
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
+              gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-                colors: [Color(0xFF1E2547), Color(0xFF12172E)],
+                colors: [card, lumiDark ? card2 : const Color(0xFFF3EDFF)],
               ),
               borderRadius: BorderRadius.circular(28),
               border: Border.all(
@@ -128,7 +128,7 @@ Future<T?> lumiDialog<T>(BuildContext context,
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(title,
-                          style: const TextStyle(
+                          style: TextStyle(
                               color: textMain,
                               fontSize: 19,
                               fontWeight: FontWeight.w900)),
@@ -137,7 +137,7 @@ Future<T?> lumiDialog<T>(BuildContext context,
                   if (subtitle != null && subtitle.isNotEmpty)...[
                     const SizedBox(height: 8),
                     Text(subtitle,
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: textDim, height: 1.45, fontSize: 13.5)),
                   ],
                   const SizedBox(height: 16),
@@ -170,7 +170,7 @@ Widget lumiCancelBtn(BuildContext context, {String label = 'Cancel'}) =>
         decoration: BoxDecoration(
             color: card2, borderRadius: BorderRadius.circular(16)),
         child: Text(label,
-            style: const TextStyle(
+            style: TextStyle(
                 color: textMain, fontWeight: FontWeight.w700)),
       ),
     );
@@ -236,7 +236,7 @@ Future<String?> lumiTextDialog(BuildContext context,
         maxLines: maxLines,
         keyboardType: keyboardType,
         autofocus: true,
-        style: const TextStyle(color: textMain),
+        style: TextStyle(color: textMain),
         decoration: inputDeco(hint.isEmpty ? title : hint,
             CupertinoIcons.pencil),
       ),
@@ -248,7 +248,7 @@ Future<String?> lumiTextDialog(BuildContext context,
             alignment: Alignment.center,
             decoration: BoxDecoration(
                 color: card2, borderRadius: BorderRadius.circular(16)),
-            child: const Text('Cancel',
+            child: Text('Cancel',
                 style: TextStyle(
                     color: textMain, fontWeight: FontWeight.w700)),
           ),
@@ -270,13 +270,15 @@ Future<T?> lumiSheet<T>(BuildContext context,
           BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.88),
       padding: EdgeInsets.fromLTRB(
           22, 14, 22, MediaQuery.of(ctx).viewInsets.bottom + 22),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF1E2547), Color(0xFF10142A)],
+          colors: [card, lumiDark ? bg : const Color(0xFFF3EDFF)],
         ),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+        borderRadius:
+            const BorderRadius.vertical(top: Radius.circular(32)),
+        border: Border(top: BorderSide(color: lumiBorder)),
       ),
       child: SingleChildScrollView(
         child: Column(
@@ -294,7 +296,7 @@ Future<T?> lumiSheet<T>(BuildContext context,
             ),
             const SizedBox(height: 18),
             Text(title,
-                style: const TextStyle(
+                style: TextStyle(
                     color: textMain,
                     fontSize: 21,
                     fontWeight: FontWeight.w900)),
@@ -324,18 +326,15 @@ class GlowCard extends StatelessWidget {
       child: Container(
         padding: padding,
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF1B2140), Color(0xFF131830)],
-          ),
+          color: card,
           borderRadius: BorderRadius.circular(24),
-          border: Border.all(color: const Color(0xFF2A3260)),
+          border: Border.all(color: lumiBorder),
           boxShadow: [
             BoxShadow(
-                color: accentColors.$1.withValues(alpha: 0.13),
-                blurRadius: 22,
-                offset: const Offset(0, 10)),
+                color: accentColors.$1
+                    .withValues(alpha: lumiDark ? 0.13 : 0.10),
+                blurRadius: 20,
+                offset: const Offset(0, 8)),
           ],
         ),
         child: child,
@@ -363,7 +362,7 @@ class SectionTitle extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             Text(title,
-                style: const TextStyle(
+                style: TextStyle(
                     color: textMain,
                     fontSize: 18,
                     fontWeight: FontWeight.w900)),
@@ -372,7 +371,7 @@ class SectionTitle extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(left: 14, top: 3),
               child: Text(subtitle!,
-                  style: const TextStyle(color: textDim, fontSize: 12.5)),
+                  style: TextStyle(color: textDim, fontSize: 12.5)),
             ),
         ]),
       );
@@ -405,8 +404,8 @@ class StatCard extends StatelessWidget {
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
             colors: [
-              color.withValues(alpha: 0.30),
-              const Color(0xFF141936),
+              color.withValues(alpha: lumiDark ? 0.30 : 0.16),
+              card,
             ],
           ),
           borderRadius: BorderRadius.circular(24),
@@ -432,18 +431,18 @@ class StatCard extends StatelessWidget {
             CountDot(count: badgeCount),
             if (badgeCount > 0) const SizedBox(width: 6),
             if (onTap != null)
-              const Icon(CupertinoIcons.chevron_right,
+              Icon(CupertinoIcons.chevron_right,
                   color: textDim, size: 16),
           ]),
           const SizedBox(height: 14),
           Text(value,
-              style: const TextStyle(
+              style: TextStyle(
                   color: textMain,
                   fontSize: 27,
                   fontWeight: FontWeight.w900)),
           const SizedBox(height: 2),
           Text(label,
-              style: const TextStyle(color: textDim, fontSize: 12.5)),
+              style: TextStyle(color: textDim, fontSize: 12.5)),
         ]),
       ),
     );
@@ -546,7 +545,7 @@ class SettingsRowDot extends StatelessWidget {
           return Row(mainAxisSize: MainAxisSize.min, children: [
             CountDot(count: n),
             if (n > 0) const SizedBox(width: 8),
-            const Icon(CupertinoIcons.chevron_right,
+            Icon(CupertinoIcons.chevron_right,
                 color: textDim, size: 17),
           ]);
         },
@@ -566,7 +565,7 @@ class UpdateRowDot extends StatelessWidget {
           return Row(mainAxisSize: MainAxisSize.min, children: [
             CountDot(count: n),
             if (n > 0) const SizedBox(width: 8),
-            const Icon(CupertinoIcons.chevron_right,
+            Icon(CupertinoIcons.chevron_right,
                 color: textDim, size: 17),
           ]);
         },
@@ -604,11 +603,12 @@ class MenuRow extends StatelessWidget {
             height: 42,
             decoration: BoxDecoration(
               gradient: LinearGradient(colors: [
-                color.withValues(alpha: 0.32),
-                color.withValues(alpha: 0.14)
+                color.withValues(alpha: lumiDark ? 0.32 : 0.18),
+                color.withValues(alpha: lumiDark ? 0.14 : 0.09)
               ]),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: color.withValues(alpha: 0.35)),
+              border: Border.all(
+                  color: color.withValues(alpha: lumiDark ? 0.35 : 0.22)),
             ),
             child: Icon(icon, color: color, size: 20),
           ),
@@ -618,13 +618,13 @@ class MenuRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(title,
-                      style: const TextStyle(
+                      style: TextStyle(
                           color: textMain,
                           fontSize: 15.5,
                           fontWeight: FontWeight.w700)),
                   if (subtitle != null)
                     Text(subtitle!,
-                        style: const TextStyle(
+                        style: TextStyle(
                             color: textDim, fontSize: 12.5, height: 1.35)),
                 ]),
           ),
@@ -634,7 +634,7 @@ class MenuRow extends StatelessWidget {
           ],
           trailing ??
               (onTap != null
-                  ? const Icon(CupertinoIcons.chevron_right,
+                  ? Icon(CupertinoIcons.chevron_right,
                       color: textDim, size: 17)
                   : const SizedBox.shrink()),
         ]),
